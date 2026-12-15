@@ -1,0 +1,1959 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>2D-to-3D Spatial Transformation &amp; Visual Elements — NCERT Kriti AR Studio</title>
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Google Fonts: Fraunces (Editorial Serif), Outfit (UI Sans), JetBrains Mono (Blueprint Metrics) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=JetBrains+Mono:wght@400;500;600&family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+  <!-- Three.js r128 -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            serif: ['Fraunces', 'serif'],
+            sans: ['Outfit', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            atelierInk: '#0F172A',
+            atelierSlate: '#1E293B',
+            ochre: '#D97706',
+            terracotta: '#B45309',
+            parchment: '#F8FAFC',
+            blueprint: '#38BDF8',
+          }
+        }
+      }
+    }
+  </script>
+
+  <style>
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #0F172A;
+      color: #F8FAFC;
+      font-family: 'Outfit', sans-serif;
+    }
+
+    /* Full-Viewport AR Stage */
+    #ar-viewport {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+    }
+
+    /* Simulated Atelier Tabletop Studio Fallback Background */
+    #atelier-studio-bg {
+      position: absolute;
+      inset: 0;
+      z-index: 1;
+      background:
+        radial-gradient(circle at 50% 42%, rgba(217, 119, 6, 0.16) 0%, rgba(15, 23, 42, 0.92) 72%),
+        linear-gradient(rgba(56, 189, 248, 0.07) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(56, 189, 248, 0.07) 1px, transparent 1px),
+        linear-gradient(180deg, #0F172A 0%, #1E293B 60%, #171312 100%);
+      background-size: 100% 100%, 36px 36px, 36px 36px, 100% 100%;
+    }
+
+    #camera-feed {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      z-index: 1;
+    }
+    #camera-feed.mirrored {
+      transform: scaleX(-1);
+    }
+
+    #webgl-canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 2;
+      touch-action: none;
+    }
+
+    #drafting-overlay-canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 3;
+      pointer-events: none;
+    }
+
+    /* Interactive Draggable Handles Layer (for Sighting Calipers & Vanishing Points) */
+    #interactive-handles-layer {
+      position: absolute;
+      inset: 0;
+      z-index: 4;
+      pointer-events: none;
+    }
+
+    .atelier-handle {
+      position: absolute;
+      pointer-events: auto;
+      transform: translate(-50%, -50%);
+      touch-action: none;
+      cursor: grab;
+      user-select: none;
+    }
+    .atelier-handle:active {
+      cursor: grabbing;
+    }
+
+    /* Glassmorphic Slate & Ochre HUD */
+    .atelier-glass {
+      background: rgba(15, 23, 42, 0.80);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(217, 119, 6, 0.32);
+      box-shadow: 0 12px 32px rgba(2, 6, 23, 0.55);
+    }
+
+    .pill-active {
+      background: linear-gradient(135deg, #D97706 0%, #B45309 100%);
+      border: 1px solid #FBBF24;
+      color: #FFFFFF;
+      box-shadow: 0 4px 14px rgba(217, 119, 6, 0.4);
+    }
+
+    /* Custom Range Sliders */
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 6px;
+      background: rgba(148, 163, 184, 0.25);
+      border-radius: 999px;
+      outline: none;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: #D97706;
+      border: 2px solid #FEF3C7;
+      cursor: pointer;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+    }
+    input[type="range"]::-moz-range-thumb {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: #D97706;
+      border: 2px solid #FEF3C7;
+      cursor: pointer;
+    }
+
+    /* Scrollbar styling */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: rgba(15, 23, 42, 0.5);
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(217, 119, 6, 0.45);
+      border-radius: 999px;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Hidden Offscreen Canvas for Sketch Line-Art & Palette Extraction -->
+  <canvas id="sketch-processor-canvas" width="256" height="256" class="hidden"></canvas>
+  <input type="file" id="sketch-file-input" accept="image/*" class="hidden" />
+
+  <!-- MAIN AR VIEWPORT -->
+  <div id="ar-viewport">
+    <div id="atelier-studio-bg"></div>
+    <video id="camera-feed" autoplay playsinline muted class="hidden"></video>
+    <canvas id="webgl-canvas"></canvas>
+    <canvas id="drafting-overlay-canvas"></canvas>
+
+    <!-- Draggable AR Drafting Handles (Grade VII Sighting Calipers & Grade VIII Vanishing Points) -->
+    <div id="interactive-handles-layer">
+      <!-- Grade VII Sighting Handles -->
+      <div id="handle-sight-top" class="atelier-handle hidden px-2.5 py-1 rounded-full bg-amber-500/90 border border-white text-[11px] font-mono font-bold text-slate-950 shadow-lg">
+        ↕ Top
+      </div>
+      <div id="handle-sight-bottom" class="atelier-handle hidden px-2.5 py-1 rounded-full bg-amber-500/90 border border-white text-[11px] font-mono font-bold text-slate-950 shadow-lg">
+        ↕ Base
+      </div>
+      <div id="handle-sight-right" class="atelier-handle hidden px-2.5 py-1 rounded-full bg-sky-400/90 border border-white text-[11px] font-mono font-bold text-slate-950 shadow-lg">
+        ↔ Width
+      </div>
+
+      <!-- Grade VIII Perspective Vanishing Point Handles -->
+      <div id="handle-vp1" class="atelier-handle hidden w-9 h-9 rounded-full bg-amber-500/90 border-2 border-white flex items-center justify-center text-[11px] font-mono font-bold text-slate-950 shadow-xl">
+        VP1
+      </div>
+      <div id="handle-vp2" class="atelier-handle hidden w-9 h-9 rounded-full bg-sky-400/90 border-2 border-white flex items-center justify-center text-[11px] font-mono font-bold text-slate-950 shadow-xl">
+        VP2
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Status Notification -->
+  <div id="toast-banner" class="fixed top-20 left-1/2 -translate-x-1/2 z-50 pointer-events-none transition-all duration-300 opacity-0 -translate-y-2">
+    <div class="atelier-glass px-4 py-2 rounded-full border border-amber-400/50 flex items-center gap-2 text-xs sm:text-sm font-medium text-amber-100">
+      <span id="toast-icon">📐</span>
+      <span id="toast-text">Atelier Studio Ready</span>
+    </div>
+  </div>
+
+  <!-- TOP NAVIGATION & GRADE SEGMENTED SWITCHER -->
+  <header class="fixed top-0 inset-x-0 z-30 p-2.5 sm:p-4 pointer-events-none">
+    <div class="max-w-7xl mx-auto flex flex-col lg:flex-row items-center justify-between gap-2.5">
+
+      <!-- Left: Studio Identity & Hardware Controls -->
+      <div class="atelier-glass pointer-events-auto w-full lg:w-auto rounded-2xl px-3.5 py-2 flex items-center justify-between gap-3">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <div class="w-9 h-9 shrink-0 rounded-xl bg-gradient-to-br from-amber-500 to-terracotta border border-amber-300/60 flex items-center justify-center text-lg shadow">
+            🏛️
+          </div>
+          <div class="min-w-0">
+            <h1 class="font-serif text-sm sm:text-base font-bold text-amber-100 truncate leading-tight">
+              2D-to-3D Spatial Transformation
+            </h1>
+            <p class="font-mono text-[10px] sm:text-[11px] text-slate-300 flex items-center gap-1.5 truncate">
+              <span id="status-dot" class="inline-block w-2 h-2 rounded-full bg-amber-400"></span>
+              <span id="status-label">Atelier Tabletop Mode</span>
+            </p>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button id="btn-cam-toggle" title="Toggle Live Camera" class="px-2.5 py-2 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-600 text-xs font-semibold flex items-center gap-1 transition">
+            <span>📷</span>
+            <span class="hidden sm:inline" id="cam-btn-text">Live Cam</span>
+          </button>
+          <button id="btn-cam-flip" title="Flip Front / Rear Camera" class="hidden p-2 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-600 text-xs transition">
+            🔄
+          </button>
+          <button id="btn-webxr" title="Launch WebXR Immersive AR" class="px-2.5 py-2 rounded-xl bg-sky-950/90 hover:bg-sky-900 border border-sky-400/40 text-xs font-semibold text-sky-200 flex items-center gap-1 transition">
+            <span>🥽</span>
+            <span class="hidden md:inline">WebXR</span>
+          </button>
+          <button id="btn-open-curriculum" title="NCERT Kriti Matrix & Execution Guide" class="px-2.5 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-xs font-semibold text-amber-200 flex items-center gap-1 transition">
+            <span>📘</span>
+            <span class="hidden sm:inline">Kriti Guide</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Right: Grade VI / VII / VIII Segmented Switcher -->
+      <nav aria-label="Grade Level Switcher" class="atelier-glass pointer-events-auto w-full lg:w-auto rounded-2xl p-1.5 grid grid-cols-3 gap-1.5">
+        <button data-grade="6" class="grade-tab pill-active rounded-xl px-2.5 py-1.5 text-left transition flex flex-col justify-center">
+          <span class="font-mono text-[10px] uppercase tracking-wider font-semibold opacity-90">Grade VI</span>
+          <span class="text-xs font-semibold truncate">Space &amp; Light</span>
+        </button>
+        <button data-grade="7" class="grade-tab rounded-xl px-2.5 py-1.5 text-left hover:bg-white/5 text-slate-300 transition flex flex-col justify-center">
+          <span class="font-mono text-[10px] uppercase tracking-wider font-semibold text-amber-400">Grade VII</span>
+          <span class="text-xs font-semibold truncate">Sighting &amp; Shading</span>
+        </button>
+        <button data-grade="8" class="grade-tab rounded-xl px-2.5 py-1.5 text-left hover:bg-white/5 text-slate-300 transition flex flex-col justify-center">
+          <span class="font-mono text-[10px] uppercase tracking-wider font-semibold text-amber-400">Grade VIII</span>
+          <span class="text-xs font-semibold truncate">Perspective &amp; Color</span>
+        </button>
+      </nav>
+
+    </div>
+  </header>
+
+  <!-- LEFT FLOATING TOOLKIT: Physical Sketch Scanner & Extracted Sketch Preview -->
+  <aside class="fixed left-3 top-36 sm:top-28 z-20 flex flex-col gap-2 pointer-events-auto">
+    <div class="atelier-glass rounded-2xl p-2 flex flex-col gap-1.5">
+      <button id="btn-scan-sketch" class="px-3 py-2 rounded-xl bg-gradient-to-r from-amber-600 to-terracotta hover:brightness-110 border border-amber-300/50 flex items-center gap-2 text-left transition">
+        <span class="text-base">✏️</span>
+        <div class="hidden sm:block">
+          <div class="text-xs font-bold text-white leading-tight">Scan Sketch</div>
+          <div class="text-[10px] text-amber-100/85">Extract lines &amp; palette</div>
+        </div>
+      </button>
+
+      <button id="btn-upload-sketch" class="px-3 py-1.5 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-600 flex items-center gap-2 text-left transition">
+        <span class="text-sm">🖼️</span>
+        <span class="hidden sm:inline text-[11px] font-medium text-slate-200">Upload Drawing</span>
+      </button>
+    </div>
+
+    <!-- Scanned Sketch Line-Art & Palette Card (Visible after scanning/uploading) -->
+    <div id="scanned-sketch-card" class="hidden atelier-glass rounded-2xl p-2.5 w-36 sm:w-44 space-y-2">
+      <div class="flex items-center justify-between">
+        <span class="font-mono text-[10px] uppercase text-amber-300 font-semibold">Scanned Line-Art</span>
+        <button id="btn-clear-sketch" class="text-[10px] text-slate-400 hover:text-white underline">Clear</button>
+      </div>
+      <img id="scanned-preview-img" alt="Extracted Sketch Lines" class="w-full h-20 object-contain rounded-lg bg-slate-950 border border-slate-700" />
+      <div class="flex items-center justify-between gap-1">
+        <div class="flex items-center gap-1" id="extracted-swatches"></div>
+        <button id="btn-map-sketch-tex" class="px-2 py-0.5 rounded bg-amber-500/25 border border-amber-400/50 text-[10px] font-semibold text-amber-200">
+          Map 3D
+        </button>
+      </div>
+    </div>
+  </aside>
+
+  <!-- BOTTOM GRADE-SPECIFIC INTERACTIVE DOCK -->
+  <section class="fixed bottom-0 inset-x-0 z-30 p-2.5 sm:p-4 pointer-events-none">
+    <div class="max-w-6xl mx-auto atelier-glass pointer-events-auto rounded-3xl p-3 sm:p-4 border border-amber-500/35">
+
+      <!-- ==================== GRADE VI: OBSERVING SPACE & LIGHT ==================== -->
+      <div id="panel-grade-6" class="grade-panel space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-700/70 pb-2">
+          <div>
+            <span class="font-mono text-[10px] uppercase tracking-widest text-amber-400 font-semibold">Grade VI • C-1.1 / C-3.1 / C-3.2</span>
+            <h2 class="text-sm sm:text-base font-bold text-white">Observing Space, Component Proportions &amp; Cast Shadows</h2>
+          </div>
+
+          <!-- 3D Digital Twin Object Switcher -->
+          <div class="flex items-center gap-1.5 overflow-x-auto">
+            <button data-model="matka" class="g6-model-btn pill-active px-3 py-1.5 rounded-xl text-xs font-semibold transition">🏺 Clay Matka</button>
+            <button data-model="bottle" class="g6-model-btn bg-slate-800 hover:bg-slate-700 px-3 py-1.5 rounded-xl text-xs font-semibold transition">🧴 Water Bottle</button>
+            <button data-model="chakra" class="g6-model-btn bg-slate-800 hover:bg-slate-700 px-3 py-1.5 rounded-xl text-xs font-semibold transition">☸️ Sarnath Chakra</button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+          <!-- Virtual Sun Azimuth -->
+          <div class="bg-slate-900/75 rounded-2xl p-2.5 border border-slate-700/70">
+            <div class="flex justify-between text-xs mb-1">
+              <span class="text-slate-300 font-medium">☀️ Sun Azimuth</span>
+              <span id="val-g6-az" class="font-mono text-amber-400 font-semibold">45°</span>
+            </div>
+            <input type="range" id="slider-g6-az" min="0" max="360" value="45" />
+          </div>
+
+          <!-- Virtual Sun Elevation -->
+          <div class="bg-slate-900/75 rounded-2xl p-2.5 border border-slate-700/70">
+            <div class="flex justify-between text-xs mb-1">
+              <span class="text-slate-300 font-medium">📐 Shadow Length (Elev.)</span>
+              <span id="val-g6-el" class="font-mono text-amber-400 font-semibold">32°</span>
+            </div>
+            <input type="range" id="slider-g6-el" min="8" max="85" value="32" />
+          </div>
+
+          <!-- Exploded Parts & Continuous Line Contour Toggle -->
+          <div class="bg-slate-900/75 rounded-2xl p-2.5 border border-slate-700/70 flex items-center justify-between gap-1.5">
+            <button id="btn-g6-explode" class="flex-1 py-1.5 px-2 rounded-xl bg-slate-800 hover:bg-amber-600/40 border border-slate-600 text-[11px] font-semibold text-amber-100 transition">
+              🧩 Explode Parts
+            </button>
+            <button id="btn-g6-contour" class="flex-1 py-1.5 px-2 rounded-xl bg-slate-800 hover:bg-sky-600/40 border border-slate-600 text-[11px] font-semibold text-sky-200 transition">
+              〰️ Line Trace
+            </button>
+          </div>
+
+          <!-- 8-Page Stapled Flipbook Simulator Launcher -->
+          <div class="bg-slate-900/75 rounded-2xl p-2.5 border border-amber-500/35 flex items-center justify-between gap-2">
+            <div>
+              <div class="text-xs font-bold text-amber-200">8-Page Flipbook</div>
+              <div class="text-[10px] text-slate-400">Scan or play motion</div>
+            </div>
+            <button id="btn-open-flipbook" class="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold shadow transition">
+              🎞️ Open
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ==================== GRADE VII: TECHNIQUE & PROPORTION SIGHTING ==================== -->
+      <div id="panel-grade-7" class="grade-panel hidden space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-700/70 pb-2">
+          <div>
+            <span class="font-mono text-[10px] uppercase tracking-widest text-amber-400 font-semibold">Grade VII • C-1.1 / C-3.1 / C-4.1</span>
+            <h2 class="text-sm sm:text-base font-bold text-white">4 Drawing Techniques, Shading Shaders &amp; Thumb Sighting</h2>
+          </div>
+
+          <!-- 4 Drawing Techniques Switcher -->
+          <div class="flex items-center gap-1.5 overflow-x-auto">
+            <button data-tech="contour" class="g7-tech-btn bg-slate-800 hover:bg-slate-700 px-2.5 py-1.5 rounded-xl text-xs font-semibold transition">1. Contour</button>
+            <button data-tech="silhouette" class="g7-tech-btn bg-slate-800 hover:bg-slate-700 px-2.5 py-1.5 rounded-xl text-xs font-semibold transition">2. Silhouette</button>
+            <button data-tech="icon" class="g7-tech-btn bg-slate-800 hover:bg-slate-700 px-2.5 py-1.5 rounded-xl text-xs font-semibold transition">3. Icon</button>
+            <button data-tech="shaded" class="g7-tech-btn pill-active px-2.5 py-1.5 rounded-xl text-xs font-semibold transition">4. Shaded Form</button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          <!-- Shading Style Mode (Smooth vs Cross-Hatching GLSL vs Stippling GLSL) -->
+          <div class="bg-slate-900/75 rounded-2xl p-2.5 border border-slate-700/70 flex flex-col justify-between gap-1.5">
+            <div class="flex justify-between items-center">
+              <span class="text-xs font-medium text-slate-300">Shading Technique</span>
+              <span id="g7-shader-badge" class="font-mono text-[10px] text-amber-400">Cross-Hatch GLSL</span>
+            </div>
+            <div class="grid grid-cols-3 gap-1">
+              <button data-shade="smooth" class="g7-shade-btn py-1 rounded-lg bg-slate-800 text-[11px] font-semibold">Smooth</button>
+              <button data-shade="hatch" class="g7-shade-btn pill-active py-1 rounded-lg text-[11px] font-semibold">Cross-Hatch</button>
+              <button data-shade="stipple" class="g7-shade-btn py-1 rounded-lg bg-slate-800 text-[11px] font-semibold">Stippling</button>
+            </div>
+          </div>
+
+          <!-- Ink Density / Tonal Contrast Slider -->
+          <div class="bg-slate-900/75 rounded-2xl p-2.5 border border-slate-700/70">
+            <div class="flex justify-between text-xs mb-1">
+              <span class="text-slate-300 font-medium">✒️ Hatch / Dot Density</span>
+              <span id="val-g7-density" class="font-mono text-amber-400 font-semibold">1.0x</span>
+            </div>
+            <input type="range" id="slider-g7-density" min="40" max="200" value="100" />
+            <div class="text-[10px] text-slate-400 mt-1">Study Sarnath 24-Spoke Chakra or Matka</div>
+          </div>
+
+          <!-- Thumb-on-Pencil Sighting Grid Toggle & Live Ratio Readout -->
+          <div class="bg-slate-900/75 rounded-2xl p-2.5 border border-slate-700/70 flex items-center justify-between gap-2">
+            <div>
+              <div class="text-xs font-bold text-sky-300 flex items-center gap-1.5">
+                <span>✏️ Thumb Sighting</span>
+                <span id="g7-ratio-readout" class="font-mono text-[11px] px-1.5 py-0.2 rounded bg-sky-950 border border-sky-400/40 text-sky-200">H:W = 1.42</span>
+              </div>
+              <div class="text-[10px] text-slate-400">Drag on-screen calipers</div>
+            </div>
+            <button id="btn-g7-sighting" class="px-3 py-1.5 rounded-xl bg-sky-500 text-slate-950 text-xs font-bold transition">
+              ON
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ==================== GRADE VIII: PERSPECTIVE, STILL LIFE & PRINCIPLES ==================== -->
+      <div id="panel-grade-8" class="grade-panel hidden space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-700/70 pb-2">
+          <div>
+            <span class="font-mono text-[10px] uppercase tracking-widest text-amber-400 font-semibold">Grade VIII • C-1.1 / C-3.1 / C-3.2</span>
+            <h2 class="text-sm sm:text-base font-bold text-white">Linear Perspective, Negative Space &amp; Color Harmony</h2>
+          </div>
+
+          <!-- Scene Mode: Architectural Perspective vs Multi-Object Still Life -->
+          <div class="flex items-center gap-1.5 overflow-x-auto">
+            <button data-g8mode="perspective" class="g8-mode-btn pill-active px-3 py-1.5 rounded-xl text-xs font-semibold transition">🏛️ 1-Pt / 2-Pt Perspective</button>
+            <button data-g8mode="stilllife" class="g8-mode-btn bg-slate-800 hover:bg-slate-700 px-3 py-1.5 rounded-xl text-xs font-semibold transition">🏺 Still Life &amp; Negative Space</button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          <!-- Horizon Line & Vanishing Point Controls -->
+          <div class="bg-slate-900/75 rounded-2xl p-2.5 border border-slate-700/70 space-y-1.5">
+            <div class="flex justify-between items-center text-xs">
+              <span class="text-slate-300 font-medium">Horizon Eye-Level</span>
+              <div class="flex gap-1">
+                <button id="btn-vp-mode" class="px-2 py-0.5 rounded bg-amber-500/25 border border-amber-400/50 font-mono text-[10px] text-amber-200">2-Point VP</button>
+                <button id="btn-toggle-persp-lines" class="px-2 py-0.5 rounded bg-sky-500/25 border border-sky-400/50 font-mono text-[10px] text-sky-200">Grid: ON</button>
+              </div>
+            </div>
+            <input type="range" id="slider-g8-horizon" min="18" max="82" value="44" />
+          </div>
+
+          <!-- Color Wheel Hue + Tint / Tone / Shade Mixer -->
+          <div class="bg-slate-900/75 rounded-2xl p-2.5 border border-slate-700/70 space-y-1.5">
+            <div class="flex justify-between items-center text-xs">
+              <span class="text-slate-300 font-medium">🎨 Color Harmony &amp; Value</span>
+              <span id="g8-value-label" class="font-mono text-[10px] text-amber-300">Pure Hue</span>
+            </div>
+            <div class="flex items-center gap-2">
+              <input type="range" id="slider-g8-hue" min="0" max="360" value="28" />
+              <select id="select-g8-value" class="bg-slate-800 border border-slate-600 rounded-lg px-2 py-1 text-[11px] text-white">
+                <option value="pure">Pure Hue</option>
+                <option value="tint">Tint (+White)</option>
+                <option value="tone">Tone (+Grey)</option>
+                <option value="shade">Shade (+Black)</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- Procedural PBR Material & Negative Space Inversion -->
+          <div class="bg-slate-900/75 rounded-2xl p-2.5 border border-slate-700/70 flex items-center justify-between gap-2">
+            <div class="flex-1">
+              <label for="select-g8-mat" class="block text-[10px] text-slate-400 mb-1">Material Texture</label>
+              <select id="select-g8-mat" class="w-full bg-slate-800 border border-slate-600 rounded-lg px-2 py-1 text-xs text-amber-100 font-medium">
+                <option value="clay">Raw Clay Patina</option>
+                <option value="wood">Teak Wood Grain</option>
+                <option value="cloth">Handloom Weave</option>
+                <option value="bronze">Brushed Bronze</option>
+              </select>
+            </div>
+            <button id="btn-g8-negspace" class="px-2.5 py-2 rounded-xl bg-slate-800 hover:bg-indigo-600/40 border border-slate-600 text-[11px] font-semibold text-indigo-200 text-center leading-tight">
+              ◑ Neg.<br/>Space
+            </button>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </section>
+
+  <!-- MODAL: GRADE VI 8-PAGE STAPLED FLIPBOOK SIMULATOR -->
+  <div id="flipbook-modal" class="fixed inset-0 z-50 hidden flex items-center justify-center p-4">
+    <div id="flipbook-backdrop" class="absolute inset-0 bg-slate-950/80 backdrop-blur-sm"></div>
+    <div class="relative atelier-glass w-full max-w-xl rounded-3xl border border-amber-400/50 p-4 sm:p-6 space-y-4 z-10">
+      <div class="flex items-center justify-between border-b border-slate-700 pb-3">
+        <div>
+          <span class="font-mono text-[10px] uppercase tracking-widest text-amber-400">Grade VI Craft • C-3.2</span>
+          <h3 class="font-serif text-lg sm:text-xl font-bold text-white">8-Page Stapled AR Flipbook Viewer</h3>
+        </div>
+        <button id="btn-close-flipbook" class="w-8 h-8 rounded-xl bg-slate-800 hover:bg-slate-700 flex items-center justify-center">✕</button>
+      </div>
+
+      <!-- Flipbook Page Display -->
+      <div class="relative bg-amber-50 rounded-2xl p-3 border-4 border-amber-900/40 shadow-inner flex flex-col items-center">
+        <!-- Simulated Staples on Left Edge -->
+        <div class="absolute left-2 top-1/4 w-1.5 h-6 bg-slate-500 rounded-full shadow"></div>
+        <div class="absolute left-2 bottom-1/4 w-1.5 h-6 bg-slate-500 rounded-full shadow"></div>
+
+        <canvas id="flipbook-stage-canvas" width="360" height="220" class="w-full max-w-sm h-48 rounded-lg bg-white border border-slate-200"></canvas>
+        <div class="w-full flex items-center justify-between mt-2 px-2 text-slate-800 font-mono text-xs font-bold">
+          <span id="flipbook-page-indicator">Page 1 / 8</span>
+          <span id="flipbook-fps-label">10 FPS</span>
+        </div>
+      </div>
+
+      <!-- 8 Page Thumbnails -->
+      <div class="grid grid-cols-8 gap-1.5" id="flipbook-thumbs"></div>
+
+      <!-- Playback & Capture Controls -->
+      <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+        <div class="flex items-center gap-1.5">
+          <button id="btn-fb-play" class="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold">
+            ▶️ Flip Play
+          </button>
+          <button id="btn-fb-capture" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-semibold text-white">
+            📸 Capture Page
+          </button>
+          <button id="btn-fb-preset" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-semibold text-amber-200">
+            🪷 Lotus Bloom Sample
+          </button>
+        </div>
+
+        <div class="flex items-center gap-2 w-full sm:w-40">
+          <span class="text-[11px] text-slate-300">Speed</span>
+          <input type="range" id="slider-fb-fps" min="4" max="24" value="10" />
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- SLIDE-OVER DRAWER: NCERT KRITI MODULE 1 MATRIX & EXECUTION CHECKLIST -->
+  <div id="curriculum-drawer" class="fixed inset-0 z-50 hidden">
+    <div id="curriculum-backdrop" class="absolute inset-0 bg-slate-950/75 backdrop-blur-sm"></div>
+    <aside class="absolute right-0 top-0 bottom-0 w-full max-w-2xl bg-slate-900 border-l border-amber-500/40 shadow-2xl flex flex-col overflow-hidden">
+      <div class="p-4 sm:p-5 border-b border-slate-700 flex items-center justify-between bg-slate-950">
+        <div>
+          <span class="font-mono text-[10px] uppercase tracking-widest text-amber-400">NCERT Kriti Framework • Module 1</span>
+          <h2 class="font-serif text-lg sm:text-xl font-bold text-white">Activity Matrix &amp; Execution Guide</h2>
+        </div>
+        <button id="btn-close-curriculum" class="w-9 h-9 rounded-xl bg-slate-800 hover:bg-slate-700 flex items-center justify-center">✕</button>
+      </div>
+
+      <div class="p-4 sm:p-6 overflow-y-auto space-y-6 flex-1 text-sm">
+        <!-- Interactive Classroom Step-by-Step Checklist -->
+        <div class="rounded-2xl bg-slate-800/70 border border-amber-500/35 p-4 space-y-3">
+          <h3 class="font-serif text-base font-bold text-amber-200">Classroom Execution Checklist</h3>
+          <div class="space-y-2.5 text-xs">
+            <label class="flex items-start gap-2.5 p-2.5 rounded-xl bg-slate-900/80 border border-slate-700 cursor-pointer">
+              <input type="checkbox" class="mt-0.5 accent-amber-500" />
+              <div>
+                <span class="font-bold text-amber-300">Phase 1 (Grade VI — Observing Space &amp; Light):</span>
+                <p class="text-slate-300 mt-0.5">Sketch a classroom bottle or clay pot using a continuous line and broken-down component parts. Scan the drawing, toggle <em>Explode Parts</em>, and drag the <em>Virtual Sun</em> to map highlights and cast shadows.</p>
+              </div>
+            </label>
+            <label class="flex items-start gap-2.5 p-2.5 rounded-xl bg-slate-900/80 border border-slate-700 cursor-pointer">
+              <input type="checkbox" class="mt-0.5 accent-amber-500" />
+              <div>
+                <span class="font-bold text-amber-300">Phase 2 (Grade VII — Technique &amp; Proportion Sighting):</span>
+                <p class="text-slate-300 mt-0.5">Use thumb-on-pencil sighting at 2–3 ft distance; verify H:W ratios with the on-screen calipers. Compare <em>Contour</em>, <em>Silhouette</em>, <em>Icon</em>, and <em>Cross-Hatch / Stippling</em> shaders on the Sarnath 24-Spoke Dharma Chakra.</p>
+              </div>
+            </label>
+            <label class="flex items-start gap-2.5 p-2.5 rounded-xl bg-slate-900/80 border border-slate-700 cursor-pointer">
+              <input type="checkbox" class="mt-0.5 accent-amber-500" />
+              <div>
+                <span class="font-bold text-amber-300">Phase 3 (Grade VIII — Perspective, Still Life &amp; Principles):</span>
+                <p class="text-slate-300 mt-0.5">Align vanishing points and horizon eye-level over architectural drawings. Switch to <em>Still Life</em> to inspect <em>Negative Space</em>, test Color Wheel Tints/Tones/Shades, and swap PBR textures.</p>
+              </div>
+            </label>
+          </div>
+        </div>
+
+        <!-- NCERT Kriti Matrix Table -->
+        <div class="space-y-2">
+          <h3 class="font-serif text-base font-bold text-amber-200">Module 1 Competency &amp; Activity Matrix</h3>
+          <div class="overflow-x-auto rounded-2xl border border-slate-700">
+            <table class="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr class="bg-amber-600/25 text-amber-200 border-b border-slate-700">
+                  <th class="p-2.5 font-bold">Grade</th>
+                  <th class="p-2.5 font-bold">Physical Art (NCERT Kriti)</th>
+                  <th class="p-2.5 font-bold">AR Digital Mechanics</th>
+                  <th class="p-2.5 font-bold">Competencies</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-800 bg-slate-950/60 text-slate-300">
+                <tr>
+                  <td class="p-2.5 font-bold text-white align-top">Grade VI</td>
+                  <td class="p-2.5 align-top">Continuous-line drawing, component parts breakdown, pencil tone shading, 8-page stapled flipbook.</td>
+                  <td class="p-2.5 align-top">3D Digital Twin (Matka, Bottle, Chakra), Virtual Sun shadow slider, Exploded parts, AR Flipbook Viewer.</td>
+                  <td class="p-2.5 font-mono text-[11px] text-amber-300 align-top">C-1.1, C-3.1, C-3.2</td>
+                </tr>
+                <tr>
+                  <td class="p-2.5 font-bold text-white align-top">Grade VII</td>
+                  <td class="p-2.5 align-top">Contour, Silhouette, Icon &amp; Shaded Form; thumb-on-pencil sighting; cross-hatching &amp; stippling; Dharma Chakra symbol.</td>
+                  <td class="p-2.5 align-top">4-Technique Toggle, custom GLSL Cross-Hatching &amp; Stippling shaders, draggable Thumb Sighting calipers.</td>
+                  <td class="p-2.5 font-mono text-[11px] text-amber-300 align-top">C-1.1, C-3.1, C-4.1/4.2</td>
+                </tr>
+                <tr>
+                  <td class="p-2.5 font-bold text-white align-top">Grade VIII</td>
+                  <td class="p-2.5 align-top">7 Art Elements &amp; Design Principles; 1-pt/2-pt architectural perspective; overlapping still life &amp; color tints/shades.</td>
+                  <td class="p-2.5 align-top">Interactive Vanishing Points &amp; Horizon overlay, Negative Space inversion, Color Wheel mixer, PBR textures.</td>
+                  <td class="p-2.5 font-mono text-[11px] text-amber-300 align-top">C-1.1, C-3.1, C-3.2</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <script>
+    /**
+     * ============================================================================
+     * 2D-TO-3D SPATIAL TRANSFORMATION & VISUAL ELEMENTS — CORE ENGINE
+     * ============================================================================
+     */
+
+    // --------------------------------------------------------------------------
+    // 1. CENTRALIZED APPLICATION STATE
+    // --------------------------------------------------------------------------
+    const StudioState = {
+      grade: 6,
+      cameraActive: false,
+      facingMode: 'environment',
+
+      // Sketch Scanner State
+      scannedLineTexture: null,
+      scannedPalette: ['#D97706', '#92400E', '#38BDF8'],
+      useScannedTexture: false,
+
+      // Grade VI State
+      g6Model: 'matka',
+      sunAzimuth: 45,
+      sunElevation: 32,
+      explodedParts: false,
+      showLineTrace: false,
+
+      // Grade VII State
+      g7Technique: 'shaded', // 'contour' | 'silhouette' | 'icon' | 'shaded'
+      g7ShaderMode: 'hatch',  // 'smooth' | 'hatch' | 'stipple'
+      g7Density: 1.0,
+      showSightingGrid: true,
+      sightCalipers: {
+        topY: 0.24,
+        bottomY: 0.72,
+        centerX: 0.50,
+        rightX: 0.67
+      },
+
+      // Grade VIII State
+      g8SceneMode: 'perspective', // 'perspective' | 'stilllife'
+      twoPointPerspective: true,
+      showPerspectiveLines: true,
+      horizonY: 0.44,
+      vp1: { x: 0.22, y: 0.44 },
+      vp2: { x: 0.78, y: 0.44 },
+      g8Hue: 28,
+      g8ValueMode: 'pure', // 'pure' | 'tint' | 'tone' | 'shade'
+      g8Material: 'clay',
+      negativeSpaceInvert: false,
+
+      // 3D Orbit Camera Interaction
+      orbitYaw: 0.35,
+      orbitPitch: 0.18,
+      orbitZoom: 4.5,
+      isDraggingOrbit: false,
+      lastPointer: { x: 0, y: 0 }
+    };
+
+    // --------------------------------------------------------------------------
+    // 2. THREE.JS SCENE, RENDERER & SHADOW-CATCHING DESK PLANE
+    // --------------------------------------------------------------------------
+    const webglCanvas = document.getElementById('webgl-canvas');
+    const renderer = new THREE.WebGLRenderer({
+      canvas: webglCanvas,
+      alpha: true,
+      antialias: true,
+      preserveDrawingBuffer: true
+    });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.xr.enabled = true;
+
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 100);
+    camera.position.set(0, 1.1, 4.5);
+
+    // Studio & Sun Lighting
+    const hemiLight = new THREE.HemisphereLight(0xfff7ed, 0x1e293b, 0.55);
+    scene.add(hemiLight);
+
+    const sunLight = new THREE.DirectionalLight(0xfff1d6, 1.45);
+    sunLight.position.set(2.5, 3.0, 2.5);
+    sunLight.castShadow = true;
+    sunLight.shadow.mapSize.width = 1024;
+    sunLight.shadow.mapSize.height = 1024;
+    sunLight.shadow.camera.near = 0.5;
+    sunLight.shadow.camera.far = 15;
+    const d = 3.2;
+    sunLight.shadow.camera.left = -d;
+    sunLight.shadow.camera.right = d;
+    sunLight.shadow.camera.top = d;
+    sunLight.shadow.camera.bottom = -d;
+    sunLight.shadow.bias = -0.001;
+    scene.add(sunLight);
+
+    // Visible Sun Orb Indicator in 3D space
+    const sunOrb = new THREE.Mesh(
+      new THREE.SphereGeometry(0.11, 16, 16),
+      new THREE.MeshBasicMaterial({ color: 0xfbbf24 })
+    );
+    scene.add(sunOrb);
+
+    // Root Group for AR Placement
+    const arRoot = new THREE.Group();
+    scene.add(arRoot);
+
+    // Desk Shadow-Catcher Plane (Renders real cast shadows over camera or studio floor!)
+    const deskShadowMat = new THREE.ShadowMaterial({ opacity: 0.48 });
+    const deskPlane = new THREE.Mesh(new THREE.PlaneGeometry(10, 10), deskShadowMat);
+    deskPlane.rotation.x = -Math.PI / 2;
+    deskPlane.position.y = -1.05;
+    deskPlane.receiveShadow = true;
+    arRoot.add(deskPlane);
+
+    // --------------------------------------------------------------------------
+    // 3. CUSTOM GLSL SHADERS (GRADE VII CROSS-HATCHING & STIPPLING)
+    // --------------------------------------------------------------------------
+    const crossHatchMaterial = new THREE.ShaderMaterial({
+      uniforms: {
+        uLightDir: { value: new THREE.Vector3(0.5, 0.8, 0.6).normalize() },
+        uDensity: { value: 1.0 },
+        uPaperColor: { value: new THREE.Color(0xfefce8) },
+        uInkColor: { value: new THREE.Color(0x1e293b) }
+      },
+      vertexShader: `
+        varying vec3 vNormal;
+        varying vec2 vUv;
+        void main() {
+          vNormal = normalize(normalMatrix * normal);
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 uLightDir;
+        uniform float uDensity;
+        uniform vec3 uPaperColor;
+        uniform vec3 uInkColor;
+        varying vec3 vNormal;
+        varying vec2 vUv;
+
+        void main() {
+          float diff = clamp(dot(normalize(vNormal), normalize(uLightDir)) * 0.5 + 0.5, 0.0, 1.0);
+          vec2 coord = gl_FragCoord.xy * 0.42 * uDensity;
+
+          float hatch1 = abs(sin((coord.x + coord.y) * 0.75));
+          float hatch2 = abs(sin((coord.x - coord.y) * 0.75));
+          float hatch3 = abs(sin(coord.y * 1.1));
+
+          float ink = 0.0;
+          if (diff < 0.75 && hatch1 < 0.28) ink = 1.0;
+          if (diff < 0.50 && hatch2 < 0.32) ink = 1.0;
+          if (diff < 0.28 && hatch3 < 0.38) ink = 1.0;
+
+          vec3 col = mix(uPaperColor, uInkColor, ink);
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `
+    });
+
+    const stipplingMaterial = new THREE.ShaderMaterial({
+      uniforms: {
+        uLightDir: { value: new THREE.Vector3(0.5, 0.8, 0.6).normalize() },
+        uDensity: { value: 1.0 },
+        uPaperColor: { value: new THREE.Color(0xfefce8) },
+        uInkColor: { value: new THREE.Color(0x0f172a) }
+      },
+      vertexShader: `
+        varying vec3 vNormal;
+        void main() {
+          vNormal = normalize(normalMatrix * normal);
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 uLightDir;
+        uniform float uDensity;
+        uniform vec3 uPaperColor;
+        uniform vec3 uInkColor;
+        varying vec3 vNormal;
+
+        float hash(vec2 p) {
+          return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+        }
+
+        void main() {
+          float diff = clamp(dot(normalize(vNormal), normalize(uLightDir)) * 0.5 + 0.5, 0.0, 1.0);
+          vec2 cell = floor(gl_FragCoord.xy * 0.35 * uDensity);
+          vec2 sub = fract(gl_FragCoord.xy * 0.35 * uDensity) - 0.5;
+          float rnd = hash(cell);
+          float dotRadius = (1.0 - diff) * 0.58;
+          float dist = length(sub + (vec2(rnd, fract(rnd * 17.0)) - 0.5) * 0.35);
+          float ink = dist < dotRadius ? 1.0 : 0.0;
+          gl_FragColor = vec4(mix(uPaperColor, uInkColor, ink), 1.0);
+        }
+      `
+    });
+
+    const silhouetteMaterial = new THREE.MeshBasicMaterial({ color: 0x0f172a });
+    const iconMaterial = new THREE.MeshToonMaterial({ color: 0xd97706 });
+
+    // --------------------------------------------------------------------------
+    // 4. PROCEDURAL PBR TEXTURES (GRADE VIII MATERIALS)
+    // --------------------------------------------------------------------------
+    function generatePBRTexture(type) {
+      const c = document.createElement('canvas');
+      c.width = 256;
+      c.height = 256;
+      const ctx = c.getContext('2d');
+
+      if (type === 'clay') {
+        ctx.fillStyle = '#B85A3A';
+        ctx.fillRect(0, 0, 256, 256);
+        for (let i = 0; i < 600; i++) {
+          ctx.fillStyle = i % 2 === 0 ? 'rgba(255,235,210,0.08)' : 'rgba(40,15,5,0.12)';
+          ctx.fillRect(Math.random() * 256, Math.random() * 256, 3, 2);
+        }
+      } else if (type === 'wood') {
+        ctx.fillStyle = '#7C4A27';
+        ctx.fillRect(0, 0, 256, 256);
+        ctx.strokeStyle = '#4A2810';
+        ctx.lineWidth = 2;
+        for (let y = 0; y < 256; y += 6) {
+          ctx.beginPath();
+          for (let x = 0; x <= 256; x += 16) {
+            ctx.lineTo(x, y + Math.sin(x * 0.04 + y * 0.1) * 3);
+          }
+          ctx.stroke();
+        }
+      } else if (type === 'cloth') {
+        ctx.fillStyle = '#E2D5C1';
+        ctx.fillRect(0, 0, 256, 256);
+        ctx.fillStyle = 'rgba(180, 83, 9, 0.25)';
+        for (let x = 0; x < 256; x += 8) ctx.fillRect(x, 0, 2, 256);
+        for (let y = 0; y < 256; y += 8) ctx.fillRect(0, y, 256, 2);
+      } else {
+        // Brushed Bronze
+        ctx.fillStyle = '#8C6D3F';
+        ctx.fillRect(0, 0, 256, 256);
+        ctx.strokeStyle = 'rgba(253, 230, 138, 0.18)';
+        for (let y = 0; y < 256; y += 3) {
+          ctx.beginPath();
+          ctx.moveTo(0, y);
+          ctx.lineTo(256, y);
+          ctx.stroke();
+        }
+      }
+
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      return tex;
+    }
+
+    // --------------------------------------------------------------------------
+    // 5. PROCEDURAL 3D DIGITAL TWINS (GRADES VI, VII, VIII)
+    // --------------------------------------------------------------------------
+    const primaryMat = new THREE.MeshStandardMaterial({
+      color: 0xc85a32,
+      map: generatePBRTexture('clay'),
+      roughness: 0.55,
+      metalness: 0.1
+    });
+
+    const accentMat = new THREE.MeshStandardMaterial({
+      color: 0xd97706,
+      roughness: 0.35,
+      metalness: 0.45
+    });
+
+    // === MODEL 1: TERRACOTTA MATKA (CLAY POT WITH EXPLODABLE PARTS) ===
+    const matkaGroup = new THREE.Group();
+    arRoot.add(matkaGroup);
+
+    // Belly Lathe
+    const bellyPts = [];
+    for (let i = 0; i <= 16; i++) {
+      const t = i / 16;
+      const r = 0.28 + Math.sin(t * Math.PI) * 0.52;
+      const y = -0.85 + t * 1.15;
+      bellyPts.push(new THREE.Vector2(r, y));
+    }
+    const matkaBelly = new THREE.Mesh(new THREE.LatheGeometry(bellyPts, 32), primaryMat);
+    matkaBelly.castShadow = true;
+    matkaBelly.receiveShadow = true;
+
+    // Neck & Rim
+    const neckPts = [
+      new THREE.Vector2(0.32, 0.30),
+      new THREE.Vector2(0.26, 0.48),
+      new THREE.Vector2(0.38, 0.58),
+      new THREE.Vector2(0.34, 0.62)
+    ];
+    const matkaNeck = new THREE.Mesh(new THREE.LatheGeometry(neckPts, 32), primaryMat);
+    matkaNeck.castShadow = true;
+
+    // Earthen Lid / Cap
+    const matkaLid = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.26, 0.12, 28), accentMat);
+    matkaLid.position.y = 0.66;
+    matkaLid.castShadow = true;
+
+    matkaGroup.add(matkaBelly, matkaNeck, matkaLid);
+    matkaGroup.userData.parts = [
+      { mesh: matkaBelly, baseY: 0, offsetY: -0.22 },
+      { mesh: matkaNeck, baseY: 0, offsetY: 0.22 },
+      { mesh: matkaLid, baseY: 0.66, offsetY: 1.15 }
+    ];
+
+    // === MODEL 2: CLASSROOM WATER BOTTLE (SEPARABLE CAP, NECK, BODY) ===
+    const bottleGroup = new THREE.Group();
+    bottleGroup.visible = false;
+    arRoot.add(bottleGroup);
+
+    const bottleBodyMat = new THREE.MeshStandardMaterial({
+      color: 0x0284c7,
+      roughness: 0.22,
+      metalness: 0.15
+    });
+    const bottleBody = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 1.25, 32), bottleBodyMat);
+    bottleBody.position.y = -0.35;
+    bottleBody.castShadow = true;
+
+    const bottleShoulder = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.42, 0.32, 32), bottleBodyMat);
+    bottleShoulder.position.y = 0.43;
+    bottleShoulder.castShadow = true;
+
+    const bottleCap = new THREE.Mesh(new THREE.CylinderGeometry(0.20, 0.20, 0.22, 24), accentMat);
+    bottleCap.position.y = 0.72;
+    bottleCap.castShadow = true;
+
+    bottleGroup.add(bottleBody, bottleShoulder, bottleCap);
+    bottleGroup.userData.parts = [
+      { mesh: bottleBody, baseY: -0.35, offsetY: -0.52 },
+      { mesh: bottleShoulder, baseY: 0.43, offsetY: 0.62 },
+      { mesh: bottleCap, baseY: 0.72, offsetY: 1.25 }
+    ];
+
+    // === MODEL 3: 24-SPOKE SARNATH DHARMA CHAKRA ===
+    const chakraGroup = new THREE.Group();
+    chakraGroup.visible = false;
+    arRoot.add(chakraGroup);
+
+    const outerRim = new THREE.Mesh(new THREE.TorusGeometry(0.85, 0.075, 16, 48), accentMat);
+    outerRim.castShadow = true;
+    const innerHub = new THREE.Mesh(new THREE.CylinderGeometry(0.20, 0.20, 0.16, 24), accentMat);
+    innerHub.rotation.x = Math.PI / 2;
+    innerHub.castShadow = true;
+    chakraGroup.add(outerRim, innerHub);
+
+    for (let s = 0; s < 24; s++) {
+      const angle = (s / 24) * Math.PI * 2;
+      const spoke = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.025, 1.62, 8), accentMat);
+      spoke.rotation.z = angle;
+      spoke.castShadow = true;
+      chakraGroup.add(spoke);
+    }
+
+    // Continuous Line Contour Wireframe Helper Overlay
+    const contourHelperGroup = new THREE.Group();
+    contourHelperGroup.visible = false;
+    arRoot.add(contourHelperGroup);
+
+    function rebuildContourWireframe(targetGroup) {
+      while (contourHelperGroup.children.length > 0) {
+        contourHelperGroup.remove(contourHelperGroup.children[0]);
+      }
+      targetGroup.traverse(child => {
+        if (child.isMesh && child.geometry) {
+          const edges = new THREE.EdgesGeometry(child.geometry, 22);
+          const line = new THREE.LineSegments(
+            edges,
+            new THREE.LineBasicMaterial({ color: 0x38bdf8, linewidth: 2 })
+          );
+          line.position.copy(child.position);
+          line.rotation.copy(child.rotation);
+          line.scale.copy(child.scale);
+          contourHelperGroup.add(line);
+        }
+      });
+    }
+
+    // === GRADE VIII: ARCHITECTURAL PERSPECTIVE SCENE & MULTI-OBJECT STILL LIFE ===
+    const g8PerspGroup = new THREE.Group();
+    g8PerspGroup.visible = false;
+    arRoot.add(g8PerspGroup);
+
+    // Architectural Room Wireframe (Doorway, Window, Table & Proportional Human Figure)
+    const archWireMat = new THREE.LineBasicMaterial({ color: 0xfbbf24 });
+    const roomBox = new THREE.LineSegments(
+      new THREE.EdgesGeometry(new THREE.BoxGeometry(2.6, 1.8, 2.8)),
+      archWireMat
+    );
+    roomBox.position.y = -0.15;
+    g8PerspGroup.add(roomBox);
+
+    // Proportional Human Scale Figure (1.75m ratio reference inside room)
+    const humanGroup = new THREE.Group();
+    humanGroup.position.set(-0.65, -1.05, -0.4);
+    const humanHead = new THREE.Mesh(new THREE.SphereGeometry(0.11, 16, 16), accentMat);
+    humanHead.position.y = 1.25;
+    const humanTorso = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.11, 0.55, 14), primaryMat);
+    humanTorso.position.y = 0.85;
+    const humanLegs = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.08, 0.58, 14), primaryMat);
+    humanLegs.position.y = 0.29;
+    humanGroup.add(humanHead, humanTorso, humanLegs);
+    g8PerspGroup.add(humanGroup);
+
+    // Architectural Table
+    const tableTop = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.08, 0.7), primaryMat);
+    tableTop.position.set(0.45, -0.45, 0.1);
+    tableTop.castShadow = true;
+    g8PerspGroup.add(tableTop);
+
+    // Multi-Object Still Life Group (Overlapping vessels, sphere & prism)
+    const g8StillLifeGroup = new THREE.Group();
+    g8StillLifeGroup.visible = false;
+    arRoot.add(g8StillLifeGroup);
+
+    const slVessel = new THREE.Mesh(new THREE.LatheGeometry(bellyPts, 32), primaryMat);
+    slVessel.position.set(-0.35, 0, -0.1);
+    slVessel.castShadow = true;
+
+    const slSphere = new THREE.Mesh(new THREE.SphereGeometry(0.32, 28, 28), accentMat);
+    slSphere.position.set(0.28, -0.73, 0.32);
+    slSphere.castShadow = true;
+
+    const slPrism = new THREE.Mesh(new THREE.ConeGeometry(0.34, 0.85, 4), primaryMat);
+    slPrism.position.set(0.42, -0.62, -0.25);
+    slPrism.castShadow = true;
+
+    g8StillLifeGroup.add(slVessel, slSphere, slPrism);
+
+    // --------------------------------------------------------------------------
+    // 6. MATERIAL & LIGHTING SYNCHRONIZATION
+    // --------------------------------------------------------------------------
+    function updateSunLighting() {
+      const az = THREE.MathUtils.degToRad(StudioState.sunAzimuth);
+      const el = THREE.MathUtils.degToRad(StudioState.sunElevation);
+      const r = 4.2;
+      const x = r * Math.cos(el) * Math.sin(az);
+      const y = r * Math.sin(el);
+      const z = r * Math.cos(el) * Math.cos(az);
+
+      sunLight.position.set(x, y, z);
+      sunOrb.position.set(x * 0.65, y * 0.65, z * 0.65);
+
+      const lightDir = new THREE.Vector3(x, y, z).normalize();
+      crossHatchMaterial.uniforms.uLightDir.value.copy(lightDir);
+      stipplingMaterial.uniforms.uLightDir.value.copy(lightDir);
+    }
+
+    function applyGrade7Material() {
+      const activeObj = StudioState.g6Model === 'chakra' ? chakraGroup : matkaGroup;
+      let targetMat = primaryMat;
+
+      if (StudioState.g7Technique === 'silhouette') {
+        targetMat = silhouetteMaterial;
+      } else if (StudioState.g7Technique === 'icon') {
+        targetMat = iconMaterial;
+      } else if (StudioState.g7Technique === 'shaded') {
+        if (StudioState.g7ShaderMode === 'hatch') targetMat = crossHatchMaterial;
+        else if (StudioState.g7ShaderMode === 'stipple') targetMat = stipplingMaterial;
+        else targetMat = primaryMat;
+      }
+
+      activeObj.traverse(child => {
+        if (child.isMesh) {
+          child.material = targetMat;
+        }
+      });
+
+      contourHelperGroup.visible = (StudioState.g7Technique === 'contour');
+      if (contourHelperGroup.visible) rebuildContourWireframe(activeObj);
+    }
+
+    function updateGrade8ColorAndMaterial() {
+      const hue = StudioState.g8Hue / 360;
+      let sat = 0.78;
+      let light = 0.48;
+
+      if (StudioState.g8ValueMode === 'tint') {
+        sat = 0.65;
+        light = 0.74;
+      } else if (StudioState.g8ValueMode === 'tone') {
+        sat = 0.32;
+        light = 0.50;
+      } else if (StudioState.g8ValueMode === 'shade') {
+        sat = 0.75;
+        light = 0.24;
+      }
+
+      primaryMat.color.setHSL(hue, sat, light);
+      accentMat.color.setHSL((hue + 0.12) % 1.0, sat, Math.min(0.85, light + 0.12));
+
+      if (!StudioState.useScannedTexture) {
+        primaryMat.map = generatePBRTexture(StudioState.g8Material);
+      }
+      primaryMat.metalness = StudioState.g8Material === 'bronze' ? 0.68 : 0.12;
+      primaryMat.roughness = StudioState.g8Material === 'bronze' ? 0.28 : 0.62;
+      primaryMat.needsUpdate = true;
+    }
+
+    function syncSceneVisibility() {
+      matkaGroup.visible = false;
+      bottleGroup.visible = false;
+      chakraGroup.visible = false;
+      g8PerspGroup.visible = false;
+      g8StillLifeGroup.visible = false;
+      contourHelperGroup.visible = false;
+
+      // Toggle Draggable Handles
+      const g7Handles = ['handle-sight-top', 'handle-sight-bottom', 'handle-sight-right'];
+      const g8Handles = ['handle-vp1', 'handle-vp2'];
+      g7Handles.forEach(id => document.getElementById(id).classList.toggle('hidden', !(StudioState.grade === 7 && StudioState.showSightingGrid)));
+      g8Handles.forEach(id => {
+        const showG8 = StudioState.grade === 8 && StudioState.g8SceneMode === 'perspective' && StudioState.showPerspectiveLines;
+        if (id === 'handle-vp2') {
+          document.getElementById(id).classList.toggle('hidden', !(showG8 && StudioState.twoPointPerspective));
+        } else {
+          document.getElementById(id).classList.toggle('hidden', !showG8);
+        }
+      });
+
+      if (StudioState.grade === 6) {
+        const active = StudioState.g6Model === 'matka' ? matkaGroup : (StudioState.g6Model === 'bottle' ? bottleGroup : chakraGroup);
+        active.visible = true;
+        active.traverse(c => { if (c.isMesh) c.material = primaryMat; });
+        if (StudioState.showLineTrace) {
+          contourHelperGroup.visible = true;
+          rebuildContourWireframe(active);
+        }
+      } else if (StudioState.grade === 7) {
+        const active = StudioState.g6Model === 'chakra' ? chakraGroup : matkaGroup;
+        active.visible = true;
+        applyGrade7Material();
+      } else if (StudioState.grade === 8) {
+        if (StudioState.g8SceneMode === 'perspective') g8PerspGroup.visible = true;
+        else g8StillLifeGroup.visible = true;
+        updateGrade8ColorAndMaterial();
+      }
+    }
+
+    // --------------------------------------------------------------------------
+    // 7. 2D BLUEPRINT & SIGHTING OVERLAY CANVAS + DRAGGABLE HANDLES
+    // --------------------------------------------------------------------------
+    const overlayCanvas = document.getElementById('drafting-overlay-canvas');
+    const oCtx = overlayCanvas.getContext('2d');
+
+    function resizeViewport() {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      renderer.setSize(w, h);
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      overlayCanvas.width = w;
+      overlayCanvas.height = h;
+      positionInteractiveHandles();
+    }
+    window.addEventListener('resize', resizeViewport);
+
+    function positionInteractiveHandles() {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+
+      // Grade VII Calipers
+      const topEl = document.getElementById('handle-sight-top');
+      const botEl = document.getElementById('handle-sight-bottom');
+      const rightEl = document.getElementById('handle-sight-right');
+      topEl.style.left = `${StudioState.sightCalipers.centerX * w}px`;
+      topEl.style.top = `${StudioState.sightCalipers.topY * h}px`;
+      botEl.style.left = `${StudioState.sightCalipers.centerX * w}px`;
+      botEl.style.top = `${StudioState.sightCalipers.bottomY * h}px`;
+      rightEl.style.left = `${StudioState.sightCalipers.rightX * w}px`;
+      rightEl.style.top = `${((StudioState.sightCalipers.topY + StudioState.sightCalipers.bottomY) * 0.5) * h}px`;
+
+      // Grade VIII Vanishing Points
+      const vp1El = document.getElementById('handle-vp1');
+      const vp2El = document.getElementById('handle-vp2');
+      vp1El.style.left = `${StudioState.vp1.x * w}px`;
+      vp1El.style.top = `${StudioState.horizonY * h}px`;
+      vp2El.style.left = `${StudioState.vp2.x * w}px`;
+      vp2El.style.top = `${StudioState.horizonY * h}px`;
+    }
+
+    function makeHandleDraggable(elId, onMove) {
+      const el = document.getElementById(elId);
+      let active = false;
+      el.addEventListener('pointerdown', (e) => {
+        active = true;
+        el.setPointerCapture(e.pointerId);
+        e.stopPropagation();
+      });
+      el.addEventListener('pointermove', (e) => {
+        if (!active) return;
+        const nx = THREE.MathUtils.clamp(e.clientX / window.innerWidth, 0.08, 0.92);
+        const ny = THREE.MathUtils.clamp(e.clientY / window.innerHeight, 0.14, 0.84);
+        onMove(nx, ny);
+        positionInteractiveHandles();
+      });
+      el.addEventListener('pointerup', () => { active = false; });
+    }
+
+    makeHandleDraggable('handle-sight-top', (nx, ny) => {
+      StudioState.sightCalipers.topY = Math.min(ny, StudioState.sightCalipers.bottomY - 0.08);
+    });
+    makeHandleDraggable('handle-sight-bottom', (nx, ny) => {
+      StudioState.sightCalipers.bottomY = Math.max(ny, StudioState.sightCalipers.topY + 0.08);
+    });
+    makeHandleDraggable('handle-sight-right', (nx) => {
+      StudioState.sightCalipers.rightX = Math.max(nx, StudioState.sightCalipers.centerX + 0.04);
+    });
+    makeHandleDraggable('handle-vp1', (nx, ny) => {
+      StudioState.vp1.x = nx;
+      StudioState.horizonY = ny;
+      document.getElementById('slider-g8-horizon').value = Math.round(ny * 100);
+    });
+    makeHandleDraggable('handle-vp2', (nx, ny) => {
+      StudioState.vp2.x = nx;
+      StudioState.horizonY = ny;
+      document.getElementById('slider-g8-horizon').value = Math.round(ny * 100);
+    });
+
+    function renderDraftingOverlay() {
+      const w = overlayCanvas.width;
+      const h = overlayCanvas.height;
+      oCtx.clearRect(0, 0, w, h);
+
+      // Grade VI: Exploded Component Ratio Brackets
+      if (StudioState.grade === 6 && StudioState.explodedParts) {
+        oCtx.save();
+        oCtx.strokeStyle = 'rgba(251, 191, 36, 0.75)';
+        oCtx.fillStyle = '#FDE68A';
+        oCtx.font = '11px "JetBrains Mono", monospace';
+        oCtx.setLineDash([4, 4]);
+        const cx = w * 0.5;
+        const tiers = [
+          { y: h * 0.28, label: '1. Lid / Cap' },
+          { y: h * 0.44, label: '2. Neck / Shoulder' },
+          { y: h * 0.62, label: '3. Main Vessel Body' }
+        ];
+        tiers.forEach(t => {
+          oCtx.beginPath();
+          oCtx.moveTo(cx + 75, t.y);
+          oCtx.lineTo(cx + 145, t.y);
+          oCtx.stroke();
+          oCtx.fillText(t.label, cx + 150, t.y + 4);
+        });
+        oCtx.restore();
+      }
+
+      // Grade VII: Digital Thumb-on-Pencil Sighting Grid & Ratio Calipers
+      if (StudioState.grade === 7 && StudioState.showSightingGrid) {
+        const cx = StudioState.sightCalipers.centerX * w;
+        const topY = StudioState.sightCalipers.topY * h;
+        const botY = StudioState.sightCalipers.bottomY * h;
+        const rightX = StudioState.sightCalipers.rightX * w;
+        const halfW = rightX - cx;
+        const leftX = cx - halfW;
+
+        const heightPx = Math.max(1, botY - topY);
+        const widthPx = Math.max(1, halfW * 2);
+        const ratio = (heightPx / widthPx).toFixed(2);
+        document.getElementById('g7-ratio-readout').textContent = `H:W = ${ratio}`;
+
+        oCtx.save();
+        // Bounding Sighting Box
+        oCtx.strokeStyle = 'rgba(56, 189, 248, 0.85)';
+        oCtx.lineWidth = 1.5;
+        oCtx.setLineDash([6, 4]);
+        oCtx.strokeRect(leftX, topY, widthPx, heightPx);
+
+        // Golden Ratio (1:1.618) & Midpoint Crosshair
+        const midY = (topY + botY) * 0.5;
+        const goldenY = topY + heightPx * 0.618;
+        oCtx.beginPath();
+        oCtx.moveTo(cx, topY - 20);
+        oCtx.lineTo(cx, botY + 20);
+        oCtx.moveTo(leftX - 18, midY);
+        oCtx.lineTo(rightX + 18, midY);
+        oCtx.stroke();
+
+        oCtx.strokeStyle = 'rgba(251, 191, 36, 0.75)';
+        oCtx.beginPath();
+        oCtx.moveTo(leftX, goldenY);
+        oCtx.lineTo(rightX, goldenY);
+        oCtx.stroke();
+
+        // Virtual Thumb-on-Pencil Gauge on Left Side
+        const pencilX = Math.max(36, leftX - 42);
+        oCtx.setLineDash([]);
+        oCtx.strokeStyle = '#FBBF24';
+        oCtx.lineWidth = 5;
+        oCtx.beginPath();
+        oCtx.moveTo(pencilX, topY);
+        oCtx.lineTo(pencilX, botY + 35);
+        oCtx.stroke();
+
+        // Thumb Marker at Base
+        oCtx.fillStyle = '#D97706';
+        oCtx.beginPath();
+        oCtx.arc(pencilX, botY, 9, 0, Math.PI * 2);
+        oCtx.fill();
+        oCtx.fillStyle = '#FEF3C7';
+        oCtx.font = '10px "JetBrains Mono", monospace';
+        oCtx.fillText('Thumb', pencilX - 16, botY + 22);
+        oCtx.restore();
+      }
+
+      // Grade VIII: Horizon Line, Vanishing Points & Negative Space Overlay
+      if (StudioState.grade === 8) {
+        if (StudioState.g8SceneMode === 'perspective' && StudioState.showPerspectiveLines) {
+          const hy = StudioState.horizonY * h;
+          const vp1x = StudioState.vp1.x * w;
+          const vp2x = StudioState.vp2.x * w;
+
+          oCtx.save();
+          // Horizon Eye-Level Line
+          oCtx.strokeStyle = '#38BDF8';
+          oCtx.lineWidth = 1.8;
+          oCtx.setLineDash([8, 6]);
+          oCtx.beginPath();
+          oCtx.moveTo(0, hy);
+          oCtx.lineTo(w, hy);
+          oCtx.stroke();
+
+          oCtx.fillStyle = '#38BDF8';
+          oCtx.font = '11px "JetBrains Mono", monospace';
+          oCtx.fillText('HORIZON LINE (EYE LEVEL)', 16, hy - 8);
+
+          // Converging Orthogonal Rays from VP1
+          oCtx.setLineDash([]);
+          oCtx.strokeStyle = 'rgba(251, 191, 36, 0.42)';
+          oCtx.lineWidth = 1.2;
+          for (let a = -6; a <= 6; a++) {
+            const angle = (a / 6) * (Math.PI * 0.42);
+            oCtx.beginPath();
+            oCtx.moveTo(vp1x, hy);
+            oCtx.lineTo(vp1x + Math.cos(angle) * w, hy + Math.sin(angle) * w);
+            oCtx.stroke();
+          }
+
+          // Second Vanishing Point Rays if 2-Point Perspective is enabled
+          if (StudioState.twoPointPerspective) {
+            oCtx.strokeStyle = 'rgba(56, 189, 248, 0.35)';
+            for (let a = -6; a <= 6; a++) {
+              const angle = Math.PI - (a / 6) * (Math.PI * 0.42);
+              oCtx.beginPath();
+              oCtx.moveTo(vp2x, hy);
+              oCtx.lineTo(vp2x + Math.cos(angle) * w, hy + Math.sin(angle) * w);
+              oCtx.stroke();
+            }
+          }
+          oCtx.restore();
+        }
+
+        // Negative Space Inversion Highlight Frame
+        if (StudioState.g8SceneMode === 'stilllife' && StudioState.negativeSpaceInvert) {
+          oCtx.save();
+          oCtx.fillStyle = 'rgba(15, 23, 42, 0.55)';
+          oCtx.fillRect(0, 0, w, h);
+          oCtx.strokeStyle = '#38BDF8';
+          oCtx.lineWidth = 2;
+          oCtx.strokeRect(w * 0.25, h * 0.22, w * 0.5, h * 0.52);
+          oCtx.fillStyle = '#BAE6FD';
+          oCtx.font = '12px "JetBrains Mono", monospace';
+          oCtx.fillText('NEGATIVE SPACE COMPOSITION FRAME (Observe gaps between vessels)', w * 0.26, h * 0.20);
+          oCtx.restore();
+        }
+      }
+    }
+
+    // --------------------------------------------------------------------------
+    // 8. LIVE CAMERA, PHYSICAL SKETCH SCANNER & IMAGE UPLOADER
+    // --------------------------------------------------------------------------
+    const cameraVideo = document.getElementById('camera-feed');
+    const procCanvas = document.getElementById('sketch-processor-canvas');
+    const procCtx = procCanvas.getContext('2d');
+    let activeStream = null;
+
+    async function toggleLiveCamera() {
+      const btnText = document.getElementById('cam-btn-text');
+      const flipBtn = document.getElementById('btn-cam-flip');
+      const dot = document.getElementById('status-dot');
+      const label = document.getElementById('status-label');
+
+      if (StudioState.cameraActive) {
+        if (activeStream) activeStream.getTracks().forEach(t => t.stop());
+        cameraVideo.classList.add('hidden');
+        StudioState.cameraActive = false;
+        btnText.textContent = 'Live Cam';
+        flipBtn.classList.add('hidden');
+        dot.className = 'inline-block w-2 h-2 rounded-full bg-amber-400';
+        label.textContent = 'Atelier Tabletop Mode';
+        showToast('🏛️', 'Switched to Atelier Tabletop Studio');
+        return;
+      }
+
+      try {
+        activeStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: StudioState.facingMode, width: { ideal: 1280 }, height: { ideal: 720 } },
+          audio: false
+        });
+        cameraVideo.srcObject = activeStream;
+        await cameraVideo.play();
+        cameraVideo.classList.remove('hidden');
+        cameraVideo.classList.toggle('mirrored', StudioState.facingMode === 'user');
+
+        StudioState.cameraActive = true;
+        btnText.textContent = 'Stop Cam';
+        flipBtn.classList.remove('hidden');
+        dot.className = 'inline-block w-2 h-2 rounded-full bg-emerald-400 animate-pulse';
+        label.textContent = 'Live AR Camera Active';
+        showToast('📷', 'Live Camera AR Feed Active');
+      } catch (err) {
+        showToast('⚠️', 'Camera unavailable — continuing in Atelier Tabletop Mode');
+      }
+    }
+
+    function processSketchImageSource(imgSource) {
+      procCtx.drawImage(imgSource, 0, 0, 256, 256);
+      const imgData = procCtx.getImageData(0, 0, 256, 256);
+      const d = imgData.data;
+
+      let rSum = 0, gSum = 0, bSum = 0, count = 0;
+
+      // High-contrast ink/pencil line-art threshold + dominant pigment sampling
+      for (let i = 0; i < d.length; i += 4) {
+        const r = d[i], g = d[i + 1], b = d[i + 2];
+        const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+        if (lum < 145) {
+          // Dark pencil/ink stroke -> crisp slate ink
+          d[i] = 15;
+          d[i + 1] = 23;
+          d[i + 2] = 42;
+        } else {
+          // Paper background -> warm parchment
+          d[i] = 254;
+          d[i + 1] = 252;
+          d[i + 2] = 232;
+        }
+        rSum += r; gSum += g; bSum += b; count++;
+      }
+
+      procCtx.putImageData(imgData, 0, 0);
+      const dataUrl = procCanvas.toDataURL('image/png');
+      document.getElementById('scanned-preview-img').src = dataUrl;
+      document.getElementById('scanned-sketch-card').classList.remove('hidden');
+
+      const avgColor = `rgb(${Math.round(rSum / count)}, ${Math.round(gSum / count)}, ${Math.round(bSum / count)})`;
+      StudioState.scannedPalette = [avgColor, '#D97706', '#0F172A'];
+
+      const swatchContainer = document.getElementById('extracted-swatches');
+      swatchContainer.innerHTML = StudioState.scannedPalette
+        .map(c => `<span class="w-4 h-4 rounded-full border border-white/70" style="background:${c}"></span>`)
+        .join('');
+
+      const tex = new THREE.CanvasTexture(procCanvas);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      StudioState.scannedLineTexture = tex;
+      StudioState.useScannedTexture = true;
+      primaryMat.map = tex;
+      primaryMat.color.set(0xffffff);
+      primaryMat.needsUpdate = true;
+
+      showToast('✏️', 'Sketch Line-Art Extracted & Mapped to 3D Twin!');
+    }
+
+    document.getElementById('btn-scan-sketch').addEventListener('click', () => {
+      if (StudioState.cameraActive && cameraVideo.readyState >= 2) {
+        processSketchImageSource(cameraVideo);
+      } else {
+        // Generate procedural continuous-line student pottery sketch sample if camera is off
+        procCtx.fillStyle = '#FEFCE8';
+        procCtx.fillRect(0, 0, 256, 256);
+        procCtx.strokeStyle = '#1E293B';
+        procCtx.lineWidth = 4;
+        procCtx.beginPath();
+        procCtx.ellipse(128, 56, 44, 12, 0, 0, Math.PI * 2);
+        procCtx.moveTo(92, 62);
+        procCtx.bezierCurveTo(40, 120, 50, 210, 128, 215);
+        procCtx.bezierCurveTo(206, 210, 216, 120, 164, 62);
+        procCtx.stroke();
+        processSketchImageSource(procCanvas);
+      }
+    });
+
+    document.getElementById('btn-upload-sketch').addEventListener('click', () => {
+      document.getElementById('sketch-file-input').click();
+    });
+
+    document.getElementById('sketch-file-input').addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const img = new Image();
+      img.onload = () => processSketchImageSource(img);
+      img.src = URL.createObjectURL(file);
+    });
+
+    document.getElementById('btn-clear-sketch').addEventListener('click', () => {
+      StudioState.useScannedTexture = false;
+      document.getElementById('scanned-sketch-card').classList.add('hidden');
+      primaryMat.map = generatePBRTexture('clay');
+      primaryMat.color.set(0xc85a32);
+      primaryMat.needsUpdate = true;
+    });
+
+    document.getElementById('btn-map-sketch-tex').addEventListener('click', () => {
+      if (!StudioState.scannedLineTexture) return;
+      StudioState.useScannedTexture = !StudioState.useScannedTexture;
+      primaryMat.map = StudioState.useScannedTexture ? StudioState.scannedLineTexture : generatePBRTexture(StudioState.g8Material);
+      primaryMat.color.set(StudioState.useScannedTexture ? 0xffffff : 0xc85a32);
+      primaryMat.needsUpdate = true;
+      showToast('🎨', StudioState.useScannedTexture ? 'Mapped Sketch Texture onto 3D Model' : 'Restored PBR Surface');
+    });
+
+    // --------------------------------------------------------------------------
+    // 9. GRADE VI: 8-PAGE STAPLED FLIPBOOK SIMULATOR
+    // --------------------------------------------------------------------------
+    const fbCanvas = document.getElementById('flipbook-stage-canvas');
+    const fbCtx = fbCanvas.getContext('2d');
+    const flipbookPages = new Array(8).fill(null);
+    let fbCurrentPage = 0;
+    let fbPlaying = false;
+    let fbTimer = null;
+
+    function generateLotusFlipbookSample() {
+      for (let p = 0; p < 8; p++) {
+        const c = document.createElement('canvas');
+        c.width = 360;
+        c.height = 220;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#FFFBEB';
+        ctx.fillRect(0, 0, 360, 220);
+
+        // Page number corner
+        ctx.fillStyle = '#92400E';
+        ctx.font = 'bold 12px monospace';
+        ctx.fillText(`FRAME 0${p + 1}`, 285, 22);
+
+        // Blooming Lotus Petals progressively opening across 8 pages
+        const spread = 0.15 + (p / 7) * 0.85;
+        ctx.save();
+        ctx.translate(180, 175);
+        for (let k = -3; k <= 3; k++) {
+          ctx.save();
+          ctx.rotate(k * 0.24 * spread);
+          ctx.fillStyle = k === 0 ? '#D97706' : '#F59E0B';
+          ctx.strokeStyle = '#78350F';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.ellipse(0, -55, 16, 52, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+        }
+        ctx.restore();
+        flipbookPages[p] = c.toDataURL();
+      }
+      renderFlipbookUI();
+    }
+
+    function renderFlipbookUI() {
+      const thumbs = document.getElementById('flipbook-thumbs');
+      thumbs.innerHTML = '';
+      flipbookPages.forEach((src, idx) => {
+        const btn = document.createElement('button');
+        btn.className = `h-11 rounded-lg border overflow-hidden bg-white flex items-center justify-center text-[10px] font-mono font-bold text-slate-700 ${
+          idx === fbCurrentPage ? 'border-2 border-amber-400 ring-2 ring-amber-400/40' : 'border-slate-600'
+        }`;
+        if (src) {
+          btn.innerHTML = `<img src="${src}" class="w-full h-full object-cover" />`;
+        } else {
+          btn.textContent = idx + 1;
+        }
+        btn.addEventListener('click', () => {
+          fbCurrentPage = idx;
+          drawCurrentFlipbookPage();
+          renderFlipbookUI();
+        });
+        thumbs.appendChild(btn);
+      });
+      drawCurrentFlipbookPage();
+    }
+
+    function drawCurrentFlipbookPage() {
+      document.getElementById('flipbook-page-indicator').textContent = `Page ${fbCurrentPage + 1} / 8`;
+      fbCtx.fillStyle = '#FFFFFF';
+      fbCtx.fillRect(0, 0, fbCanvas.width, fbCanvas.height);
+      const src = flipbookPages[fbCurrentPage];
+      if (src) {
+        const img = new Image();
+        img.onload = () => fbCtx.drawImage(img, 0, 0, fbCanvas.width, fbCanvas.height);
+        img.src = src;
+      }
+    }
+
+    document.getElementById('btn-open-flipbook').addEventListener('click', () => {
+      if (!flipbookPages[0]) generateLotusFlipbookSample();
+      document.getElementById('flipbook-modal').classList.remove('hidden');
+    });
+    document.getElementById('btn-close-flipbook').addEventListener('click', () => {
+      fbPlaying = false;
+      clearInterval(fbTimer);
+      document.getElementById('flipbook-modal').classList.add('hidden');
+    });
+    document.getElementById('flipbook-backdrop').addEventListener('click', () => {
+      fbPlaying = false;
+      clearInterval(fbTimer);
+      document.getElementById('flipbook-modal').classList.add('hidden');
+    });
+    document.getElementById('btn-fb-preset').addEventListener('click', generateLotusFlipbookSample);
+
+    document.getElementById('btn-fb-capture').addEventListener('click', () => {
+      const temp = document.createElement('canvas');
+      temp.width = 360;
+      temp.height = 220;
+      const tCtx = temp.getContext('2d');
+      if (StudioState.cameraActive && cameraVideo.readyState >= 2) {
+        tCtx.drawImage(cameraVideo, 0, 0, 360, 220);
+      } else {
+        tCtx.drawImage(webglCanvas, 0, 0, 360, 220);
+      }
+      flipbookPages[fbCurrentPage] = temp.toDataURL();
+      fbCurrentPage = (fbCurrentPage + 1) % 8;
+      renderFlipbookUI();
+      showToast('📸', `Captured Flipbook Page ${fbCurrentPage === 0 ? 8 : fbCurrentPage}`);
+    });
+
+    document.getElementById('btn-fb-play').addEventListener('click', (e) => {
+      fbPlaying = !fbPlaying;
+      e.target.textContent = fbPlaying ? '⏸️ Pause' : '▶️ Flip Play';
+      clearInterval(fbTimer);
+      if (fbPlaying) {
+        const fps = Number(document.getElementById('slider-fb-fps').value);
+        fbTimer = setInterval(() => {
+          fbCurrentPage = (fbCurrentPage + 1) % 8;
+          renderFlipbookUI();
+        }, 1000 / fps);
+      }
+    });
+
+    document.getElementById('slider-fb-fps').addEventListener('input', (e) => {
+      const fps = Number(e.target.value);
+      document.getElementById('flipbook-fps-label').textContent = `${fps} FPS`;
+      if (fbPlaying) {
+        clearInterval(fbTimer);
+        fbTimer = setInterval(() => {
+          fbCurrentPage = (fbCurrentPage + 1) % 8;
+          renderFlipbookUI();
+        }, 1000 / fps);
+      }
+    });
+
+    // --------------------------------------------------------------------------
+    // 10. WEBXR IMMERSIVE-AR LAUNCHER & UI EVENT LISTENERS
+    // --------------------------------------------------------------------------
+    async function launchWebXRSession() {
+      if (!navigator.xr) {
+        showToast('ℹ️', 'WebXR unavailable in this browser — using Camera/Atelier AR');
+        return;
+      }
+      try {
+        const ok = await navigator.xr.isSessionSupported('immersive-ar');
+        if (!ok) {
+          showToast('ℹ️', 'ARCore/ARKit hardware not detected — using Camera AR mode');
+          return;
+        }
+        const session = await navigator.xr.requestSession('immersive-ar', {
+          optionalFeatures: ['dom-overlay', 'hit-test'],
+          domOverlay: { root: document.body }
+        });
+        renderer.xr.setSession(session);
+        arRoot.position.set(0, -0.35, -1.5);
+        arRoot.scale.setScalar(0.45);
+        showToast('🥽', 'WebXR Immersive AR Session Started!');
+        session.addEventListener('end', () => {
+          arRoot.position.set(0, 0, 0);
+          arRoot.scale.setScalar(1);
+        });
+      } catch (err) {
+        showToast('⚠️', 'WebXR error: ' + err.message);
+      }
+    }
+
+    function showToast(icon, msg) {
+      const banner = document.getElementById('toast-banner');
+      document.getElementById('toast-icon').textContent = icon;
+      document.getElementById('toast-text').textContent = msg;
+      banner.classList.remove('opacity-0', '-translate-y-2');
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(() => {
+        banner.classList.add('opacity-0', '-translate-y-2');
+      }, 2600);
+    }
+
+    // Grade Tabs Switcher
+    document.querySelectorAll('.grade-tab').forEach(tab => {
+      tab.addEventListener('click', () => {
+        StudioState.grade = Number(tab.dataset.grade);
+        document.querySelectorAll('.grade-tab').forEach(t => {
+          t.classList.toggle('pill-active', Number(t.dataset.grade) === StudioState.grade);
+          t.classList.toggle('text-slate-300', Number(t.dataset.grade) !== StudioState.grade);
+        });
+        document.querySelectorAll('.grade-panel').forEach(p => p.classList.add('hidden'));
+        document.getElementById(`panel-grade-${StudioState.grade}`).classList.remove('hidden');
+        syncSceneVisibility();
+        positionInteractiveHandles();
+      });
+    });
+
+    // Grade VI Controls
+    document.querySelectorAll('.g6-model-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        StudioState.g6Model = btn.dataset.model;
+        document.querySelectorAll('.g6-model-btn').forEach(b => {
+          b.classList.toggle('pill-active', b === btn);
+          b.classList.toggle('bg-slate-800', b !== btn);
+        });
+        syncSceneVisibility();
+      });
+    });
+
+    document.getElementById('slider-g6-az').addEventListener('input', (e) => {
+      StudioState.sunAzimuth = Number(e.target.value);
+      document.getElementById('val-g6-az').textContent = `${StudioState.sunAzimuth}°`;
+      updateSunLighting();
+    });
+
+    document.getElementById('slider-g6-el').addEventListener('input', (e) => {
+      StudioState.sunElevation = Number(e.target.value);
+      document.getElementById('val-g6-el').textContent = `${StudioState.sunElevation}°`;
+      updateSunLighting();
+    });
+
+    document.getElementById('btn-g6-explode').addEventListener('click', (e) => {
+      StudioState.explodedParts = !StudioState.explodedParts;
+      e.target.classList.toggle('pill-active', StudioState.explodedParts);
+    });
+
+    document.getElementById('btn-g6-contour').addEventListener('click', (e) => {
+      StudioState.showLineTrace = !StudioState.showLineTrace;
+      e.target.classList.toggle('pill-active', StudioState.showLineTrace);
+      syncSceneVisibility();
+    });
+
+    // Grade VII Controls
+    document.querySelectorAll('.g7-tech-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        StudioState.g7Technique = btn.dataset.tech;
+        document.querySelectorAll('.g7-tech-btn').forEach(b => {
+          b.classList.toggle('pill-active', b === btn);
+          b.classList.toggle('bg-slate-800', b !== btn);
+        });
+        applyGrade7Material();
+      });
+    });
+
+    document.querySelectorAll('.g7-shade-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        StudioState.g7ShaderMode = btn.dataset.shade;
+        StudioState.g7Technique = 'shaded';
+        document.querySelectorAll('.g7-shade-btn').forEach(b => {
+          b.classList.toggle('pill-active', b === btn);
+          b.classList.toggle('bg-slate-800', b !== btn);
+        });
+        const names = { smooth: 'Smooth Tonal', hatch: 'Cross-Hatch GLSL', stipple: 'Stippling GLSL' };
+        document.getElementById('g7-shader-badge').textContent = names[StudioState.g7ShaderMode];
+        applyGrade7Material();
+      });
+    });
+
+    document.getElementById('slider-g7-density').addEventListener('input', (e) => {
+      const val = Number(e.target.value) / 100;
+      StudioState.g7Density = val;
+      crossHatchMaterial.uniforms.uDensity.value = val;
+      stipplingMaterial.uniforms.uDensity.value = val;
+      document.getElementById('val-g7-density').textContent = `${val.toFixed(1)}x`;
+    });
+
+    document.getElementById('btn-g7-sighting').addEventListener('click', (e) => {
+      StudioState.showSightingGrid = !StudioState.showSightingGrid;
+      e.target.textContent = StudioState.showSightingGrid ? 'ON' : 'OFF';
+      e.target.className = StudioState.showSightingGrid
+        ? 'px-3 py-1.5 rounded-xl bg-sky-500 text-slate-950 text-xs font-bold transition'
+        : 'px-3 py-1.5 rounded-xl bg-slate-800 text-slate-300 text-xs font-bold transition';
+      syncSceneVisibility();
+    });
+
+    // Grade VIII Controls
+    document.querySelectorAll('.g8-mode-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        StudioState.g8SceneMode = btn.dataset.g8mode;
+        document.querySelectorAll('.g8-mode-btn').forEach(b => {
+          b.classList.toggle('pill-active', b === btn);
+          b.classList.toggle('bg-slate-800', b !== btn);
+        });
+        syncSceneVisibility();
+      });
+    });
+
+    document.getElementById('slider-g8-horizon').addEventListener('input', (e) => {
+      StudioState.horizonY = Number(e.target.value) / 100;
+      positionInteractiveHandles();
+    });
+
+    document.getElementById('btn-vp-mode').addEventListener('click', (e) => {
+      StudioState.twoPointPerspective = !StudioState.twoPointPerspective;
+      e.target.textContent = StudioState.twoPointPerspective ? '2-Point VP' : '1-Point VP';
+      syncSceneVisibility();
+    });
+
+    document.getElementById('btn-toggle-persp-lines').addEventListener('click', (e) => {
+      StudioState.showPerspectiveLines = !StudioState.showPerspectiveLines;
+      e.target.textContent = `Grid: ${StudioState.showPerspectiveLines ? 'ON' : 'OFF'}`;
+      syncSceneVisibility();
+    });
+
+    document.getElementById('slider-g8-hue').addEventListener('input', (e) => {
+      StudioState.g8Hue = Number(e.target.value);
+      updateGrade8ColorAndMaterial();
+    });
+
+    document.getElementById('select-g8-value').addEventListener('change', (e) => {
+      StudioState.g8ValueMode = e.target.value;
+      const labels = { pure: 'Pure Hue', tint: 'Tint (+White)', tone: 'Tone (+Grey)', shade: 'Shade (+Black)' };
+      document.getElementById('g8-value-label').textContent = labels[StudioState.g8ValueMode];
+      updateGrade8ColorAndMaterial();
+    });
+
+    document.getElementById('select-g8-mat').addEventListener('change', (e) => {
+      StudioState.g8Material = e.target.value;
+      StudioState.useScannedTexture = false;
+      updateGrade8ColorAndMaterial();
+    });
+
+    document.getElementById('btn-g8-negspace').addEventListener('click', (e) => {
+      StudioState.negativeSpaceInvert = !StudioState.negativeSpaceInvert;
+      e.target.classList.toggle('pill-active', StudioState.negativeSpaceInvert);
+    });
+
+    // Top Bar Hardware & Curriculum Drawer Buttons
+    document.getElementById('btn-cam-toggle').addEventListener('click', toggleLiveCamera);
+    document.getElementById('btn-cam-flip').addEventListener('click', async () => {
+      StudioState.facingMode = StudioState.facingMode === 'environment' ? 'user' : 'environment';
+      if (StudioState.cameraActive) {
+        await toggleLiveCamera();
+        await toggleLiveCamera();
+      }
+    });
+    document.getElementById('btn-webxr').addEventListener('click', launchWebXRSession);
+
+    const curriculumDrawer = document.getElementById('curriculum-drawer');
+    document.getElementById('btn-open-curriculum').addEventListener('click', () => curriculumDrawer.classList.remove('hidden'));
+    document.getElementById('btn-close-curriculum').addEventListener('click', () => curriculumDrawer.classList.add('hidden'));
+    document.getElementById('curriculum-backdrop').addEventListener('click', () => curriculumDrawer.classList.add('hidden'));
+
+    // Touch & Mouse Orbit Controls on WebGL Canvas
+    webglCanvas.addEventListener('pointerdown', (e) => {
+      StudioState.isDraggingOrbit = true;
+      StudioState.lastPointer = { x: e.clientX, y: e.clientY };
+    });
+
+    window.addEventListener('pointermove', (e) => {
+      if (!StudioState.isDraggingOrbit) return;
+      const dx = e.clientX - StudioState.lastPointer.x;
+      const dy = e.clientY - StudioState.lastPointer.y;
+      StudioState.orbitYaw += dx * 0.008;
+      StudioState.orbitPitch = THREE.MathUtils.clamp(StudioState.orbitPitch + dy * 0.008, -0.5, 0.9);
+      StudioState.lastPointer = { x: e.clientX, y: e.clientY };
+    });
+
+    window.addEventListener('pointerup', () => {
+      StudioState.isDraggingOrbit = false;
+    });
+
+    // --------------------------------------------------------------------------
+    // 11. MAIN ANIMATION & RENDER LOOP
+    // --------------------------------------------------------------------------
+    function animate() {
+      // Smooth Orbit Camera Positioning (when not in WebXR)
+      if (!renderer.xr.isPresenting) {
+        const r = StudioState.orbitZoom;
+        camera.position.x = r * Math.sin(StudioState.orbitYaw) * Math.cos(StudioState.orbitPitch);
+        camera.position.y = 0.2 + r * Math.sin(StudioState.orbitPitch);
+        camera.position.z = r * Math.cos(StudioState.orbitYaw) * Math.cos(StudioState.orbitPitch);
+        camera.lookAt(0, -0.1, 0);
+      }
+
+      // Smooth Exploded-Parts Interpolation (Grade VI)
+      [matkaGroup, bottleGroup].forEach(grp => {
+        if (!grp.userData.parts) return;
+        grp.userData.parts.forEach(p => {
+          const targetY = StudioState.explodedParts ? p.offsetY : p.baseY;
+          p.mesh.position.y = THREE.MathUtils.lerp(p.mesh.position.y, targetY, 0.14);
+        });
+      });
+
+      if (contourHelperGroup.visible) {
+        const active = StudioState.g6Model === 'matka' ? matkaGroup : (StudioState.g6Model === 'bottle' ? bottleGroup : chakraGroup);
+        rebuildContourWireframe(active);
+      }
+
+      renderDraftingOverlay();
+      renderer.render(scene, camera);
+    }
+
+    window.addEventListener('load', () => {
+      resizeViewport();
+      updateSunLighting();
+      syncSceneVisibility();
+      renderer.setAnimationLoop(animate);
+    });
+  </script>
+</body>
+</html>
