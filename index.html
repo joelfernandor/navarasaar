@@ -1,0 +1,2078 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Navarasa & Sculptures Alive — Interactive WebXR & AR Studio</title>
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Google Fonts: Cinzel Decorative / Playfair Display & Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+  <!-- Three.js r128 -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+  <!-- MediaPipe FaceMesh & Hands (with graceful fallback if offline/blocked) -->
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/face_mesh.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            display: ['Cinzel', 'serif'],
+          },
+          colors: {
+            terracotta: '#C85A32',
+            sandstone: '#E6D5B8',
+            gold: '#D4AF37',
+            indigoDeep: '#1B1F3B',
+            turmeric: '#E8A317',
+            vermilion: '#D9381E',
+          }
+        }
+      }
+    }
+  </script>
+
+  <style>
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #121016;
+      color: #F8F3E6;
+      font-family: 'Inter', sans-serif;
+    }
+
+    /* Full-bleed AR Viewport */
+    #ar-stage {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      background: radial-gradient(circle at center, #2b211a 0%, #141118 100%);
+    }
+
+    #webcam-video {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      transform: scaleX(-1); /* Mirror front camera by default */
+      z-index: 1;
+    }
+
+    #webcam-video.rear-camera {
+      transform: scaleX(1);
+    }
+
+    #fallback-studio-bg {
+      position: absolute;
+      inset: 0;
+      z-index: 1;
+      background:
+        radial-gradient(circle at 50% 35%, rgba(212, 175, 55, 0.16), transparent 60%),
+        repeating-linear-gradient(45deg, rgba(200, 90, 50, 0.04) 0px, rgba(200, 90, 50, 0.04) 2px, transparent 2px, transparent 14px),
+        linear-gradient(180deg, #1E1926 0%, #2A1E1B 55%, #16131A 100%);
+    }
+
+    #three-canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 2;
+      touch-action: none;
+    }
+
+    #overlay-2d-canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 3;
+      pointer-events: none;
+    }
+
+    /* Glassmorphic Indian Heritage HUD */
+    .hud-glass {
+      background: rgba(24, 20, 32, 0.74);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(212, 175, 55, 0.28);
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+    }
+
+    .hud-pill-active {
+      background: linear-gradient(135deg, #C85A32 0%, #9E3B1B 100%);
+      border: 1px solid #F3C65F;
+      color: #FFFDF7;
+      box-shadow: 0 4px 14px rgba(200, 90, 50, 0.45);
+    }
+
+    /* Custom Range Sliders */
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 6px;
+      background: rgba(230, 213, 184, 0.2);
+      border-radius: 999px;
+      outline: none;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: #D4AF37;
+      border: 2px solid #FFF8E7;
+      cursor: pointer;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.4);
+    }
+    input[type="range"]::-moz-range-thumb {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: #D4AF37;
+      border: 2px solid #FFF8E7;
+      cursor: pointer;
+    }
+
+    /* Custom Scrollbar for Drawer */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: rgba(20, 17, 24, 0.4);
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(212, 175, 55, 0.4);
+      border-radius: 999px;
+    }
+
+    /* Scan Reticle Animation */
+    @keyframes pulseReticle {
+      0%, 100% { transform: scale(1); opacity: 0.75; }
+      50% { transform: scale(1.03); opacity: 1; }
+    }
+    .scan-reticle {
+      animation: pulseReticle 2.6s ease-in-out infinite;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Hidden Offscreen Canvas for Physical Sketch Color/Pattern Sampling -->
+  <canvas id="sampler-canvas" width="128" height="128" class="hidden"></canvas>
+
+  <!-- Main Full-Screen AR Viewport -->
+  <div id="ar-stage">
+    <div id="fallback-studio-bg"></div>
+    <video id="webcam-video" autoplay playsinline muted class="hidden"></video>
+    <canvas id="three-canvas"></canvas>
+    <canvas id="overlay-2d-canvas"></canvas>
+
+    <!-- Physical Trigger / Drawing Scan Reticle Overlay (Toggleable) -->
+    <div id="scan-guide-overlay" class="hidden fixed inset-0 z-10 pointer-events-none flex flex-col items-center justify-center p-6">
+      <div class="scan-reticle relative w-64 h-64 sm:w-80 sm:h-80 rounded-3xl border-2 border-dashed border-gold/80 bg-amber-500/5 flex flex-col items-center justify-between p-4">
+        <div class="w-full flex justify-between text-gold text-xs font-semibold tracking-wider uppercase">
+          <span>⌜ Scan Trigger</span>
+          <span>2D Sketch / Clay ⌝</span>
+        </div>
+        <div class="text-center px-3 py-2 rounded-xl bg-black/55 backdrop-blur-sm border border-gold/30">
+          <p class="text-xs sm:text-sm text-sandstone font-medium">Hold paper mask, clay relief, or puppet sketch inside frame</p>
+        </div>
+        <div class="w-full flex justify-between text-gold text-xs font-semibold tracking-wider uppercase">
+          <span>⌞ Auto-Palette</span>
+          <span>3D Overlay ⌟</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification Banner -->
+  <div id="toast-banner" class="fixed top-20 left-1/2 -translate-x-1/2 z-50 pointer-events-none transition-all duration-300 opacity-0 -translate-y-3">
+    <div class="hud-glass px-4 py-2 rounded-full border border-gold/50 flex items-center gap-2 text-xs sm:text-sm font-medium text-amber-100 shadow-xl">
+      <span id="toast-icon">✨</span>
+      <span id="toast-text">Studio Ready</span>
+    </div>
+  </div>
+
+  <!-- TOP HUD BAR: Brand, Grade Level Switcher, Camera & WebXR Controls -->
+  <header class="fixed top-0 inset-x-0 z-30 p-2.5 sm:p-4 pointer-events-none">
+    <div class="max-w-7xl mx-auto flex flex-col lg:flex-row items-center justify-between gap-2.5">
+
+      <!-- Left: App Title & Camera Status -->
+      <div class="hud-glass pointer-events-auto w-full lg:w-auto rounded-2xl px-3.5 py-2 flex items-center justify-between gap-3">
+        <div class="flex items-center gap-2.5">
+          <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-terracotta to-amber-700 border border-gold/60 flex items-center justify-center text-lg shadow-inner">
+            🎭
+          </div>
+          <div>
+            <h1 class="font-display text-sm sm:text-base font-bold tracking-wide text-amber-200 leading-tight">
+              Navarasa &amp; Sculptures Alive
+            </h1>
+            <p class="text-[11px] text-sandstone/80 leading-tight flex items-center gap-1.5">
+              <span id="cam-status-dot" class="inline-block w-2 h-2 rounded-full bg-amber-400"></span>
+              <span id="cam-status-text">Simulated Heritage Studio</span>
+            </p>
+          </div>
+        </div>
+
+        <!-- Quick Action Buttons (Camera, Flip, WebXR, Teacher Rubric) -->
+        <div class="flex items-center gap-1.5">
+          <button id="btn-toggle-cam" title="Start / Stop Live Camera" class="p-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-xs font-medium flex items-center gap-1 transition">
+            <span>📷</span>
+            <span class="hidden sm:inline" id="btn-cam-label">Enable Cam</span>
+          </button>
+          <button id="btn-flip-cam" title="Switch Front / Rear Camera" class="hidden p-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-xs font-medium transition">
+            🔄
+          </button>
+          <button id="btn-webxr" title="Launch Native WebXR AR Session" class="p-2 rounded-xl bg-indigo-900/70 hover:bg-indigo-800 border border-indigo-400/40 text-xs font-semibold text-indigo-100 flex items-center gap-1 transition">
+            <span>🥽</span>
+            <span class="hidden md:inline">WebXR</span>
+          </button>
+          <button id="btn-open-rubric" title="NCERT Kriti Curriculum & Rubric" class="p-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-gold/50 text-xs font-semibold text-amber-200 flex items-center gap-1 transition">
+            <span>📋</span>
+            <span class="hidden sm:inline">NCERT Rubric</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Center/Right: NCERT Grade Level Switcher -->
+      <nav aria-label="Grade Level Switcher" class="hud-glass pointer-events-auto w-full lg:w-auto rounded-2xl p-1.5 grid grid-cols-3 gap-1.5">
+        <button data-grade="6" class="grade-tab hud-pill-active rounded-xl px-2.5 py-1.5 text-left transition flex flex-col justify-center">
+          <span class="text-[10px] uppercase tracking-wider font-bold opacity-85">Grade VI</span>
+          <span class="text-xs font-semibold truncate">Emotions &amp; Masks</span>
+        </button>
+        <button data-grade="7" class="grade-tab rounded-xl px-2.5 py-1.5 text-left hover:bg-white/10 transition flex flex-col justify-center text-sandstone">
+          <span class="text-[10px] uppercase tracking-wider font-bold text-gold">Grade VII</span>
+          <span class="text-xs font-semibold truncate">Hastas &amp; Reliefs</span>
+        </button>
+        <button data-grade="8" class="grade-tab rounded-xl px-2.5 py-1.5 text-left hover:bg-white/10 transition flex flex-col justify-center text-sandstone">
+          <span class="text-[10px] uppercase tracking-wider font-bold text-gold">Grade VIII</span>
+          <span class="text-xs font-semibold truncate">Theatre &amp; Craft</span>
+        </button>
+      </nav>
+
+    </div>
+  </header>
+
+  <!-- FLOATING LEFT PILL: Scan Physical Art Trigger & Audio Synth Toggle -->
+  <aside class="fixed left-3 top-36 sm:top-28 z-20 flex flex-col gap-2 pointer-events-auto">
+    <!-- Scan Sketch / Physical Mask Button -->
+    <button id="btn-scan-trigger" class="hud-glass hover:border-gold rounded-2xl px-3 py-2.5 flex items-center gap-2 text-left transition group">
+      <span class="w-8 h-8 rounded-xl bg-terracotta/80 border border-gold/50 flex items-center justify-center text-base group-hover:scale-105 transition">🎨</span>
+      <div class="hidden sm:block">
+        <div class="text-xs font-bold text-amber-200">Scan Physical Art</div>
+        <div class="text-[10px] text-sandstone/80">Sample sketch colors to 3D</div>
+      </div>
+    </button>
+
+    <!-- Audio Raga & Soundscape Synthesizer Toggle -->
+    <button id="btn-audio-toggle" class="hud-glass hover:border-gold rounded-2xl px-3 py-2.5 flex items-center gap-2 text-left transition group">
+      <span id="audio-icon" class="w-8 h-8 rounded-xl bg-indigo-950 border border-gold/40 flex items-center justify-center text-base">🔇</span>
+      <div class="hidden sm:block">
+        <div class="text-xs font-bold text-amber-200" id="audio-status-label">Raga Synth: Off</div>
+        <div class="text-[10px] text-sandstone/80" id="audio-raga-name">Tanpura &amp; Folk FX</div>
+      </div>
+    </button>
+
+    <!-- Swatch Preview of Scanned Art -->
+    <div id="scanned-palette-card" class="hidden hud-glass rounded-2xl p-2.5 flex flex-col gap-1.5">
+      <span class="text-[10px] uppercase tracking-wider font-semibold text-gold">Sampled Sketch</span>
+      <div class="flex items-center gap-1.5">
+        <span id="swatch-primary" class="w-5 h-5 rounded-full border border-white/60 bg-terracotta"></span>
+        <span id="swatch-secondary" class="w-5 h-5 rounded-full border border-white/60 bg-gold"></span>
+        <span id="swatch-accent" class="w-5 h-5 rounded-full border border-white/60 bg-indigo-600"></span>
+        <button id="btn-reset-palette" title="Reset to Rasa Default" class="ml-auto text-[10px] underline text-sandstone/80 hover:text-white">Reset</button>
+      </div>
+    </div>
+  </aside>
+
+  <!-- BOTTOM INTERACTIVE CONTROL DOCK (Adapts dynamically to Grade VI, VII, VIII) -->
+  <section class="fixed bottom-0 inset-x-0 z-30 p-2.5 sm:p-4 pointer-events-none">
+    <div class="max-w-5xl mx-auto hud-glass pointer-events-auto rounded-3xl p-3 sm:p-4 border border-gold/35">
+
+      <!-- ==================== GRADE VI CONTROLS ==================== -->
+      <div id="controls-grade-6" class="grade-panel space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2">
+          <div>
+            <span class="text-[10px] uppercase tracking-widest text-gold font-bold">Grade VI • Symmetry &amp; 2D-to-3D Mask Filter</span>
+            <h2 class="text-sm sm:text-base font-bold text-white flex items-center gap-2">
+              <span id="g6-rasa-title">Raudra (Fury / Anger)</span>
+              <span id="g6-tracking-badge" class="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/40 text-amber-200">Interactive 3D Preview</span>
+            </h2>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <button data-sfx="ghungroo" class="sfx-btn px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-terracotta/60 border border-white/15 text-xs font-medium transition">🔔 Ghungroo</button>
+            <button data-sfx="damaru" class="sfx-btn px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-terracotta/60 border border-white/15 text-xs font-medium transition">🥁 Damaru</button>
+            <button data-sfx="shankh" class="sfx-btn px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-terracotta/60 border border-white/15 text-xs font-medium transition">🐚 Shankh</button>
+          </div>
+        </div>
+
+        <!-- Navarasa 9-Emotion Selector Pills -->
+        <div class="flex items-center gap-1.5 overflow-x-auto pb-1" id="navarasa-selector">
+          <!-- Populated dynamically by JS -->
+        </div>
+
+        <!-- Sliders: Eyebrow Curvature, Mask Scale/Depth, Symmetry Overlay -->
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+          <div class="bg-black/25 rounded-2xl p-2.5 border border-white/10">
+            <div class="flex justify-between text-xs mb-1">
+              <span class="text-sandstone font-medium">Eyebrow &amp; Bhava Tilt</span>
+              <span id="val-brow" class="text-gold font-bold">+65%</span>
+            </div>
+            <input type="range" id="slider-brow" min="-100" max="100" value="65" />
+          </div>
+
+          <div class="bg-black/25 rounded-2xl p-2.5 border border-white/10">
+            <div class="flex justify-between text-xs mb-1">
+              <span class="text-sandstone font-medium">3D Relief Extrusion</span>
+              <span id="val-extrude" class="text-gold font-bold">1.0x</span>
+            </div>
+            <input type="range" id="slider-extrude" min="40" max="180" value="100" />
+          </div>
+
+          <div class="bg-black/25 rounded-2xl p-2.5 border border-white/10 flex items-center justify-between gap-2">
+            <div>
+              <div class="text-xs font-semibold text-sandstone">Symmetry Axis</div>
+              <div class="text-[10px] text-sandstone/70">Check facial balance</div>
+            </div>
+            <button id="btn-toggle-symmetry" class="px-3 py-1.5 rounded-xl bg-terracotta text-white text-xs font-semibold border border-gold/50 transition">
+              ON
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ==================== GRADE VII CONTROLS ==================== -->
+      <div id="controls-grade-7" class="grade-panel hidden space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2">
+          <div>
+            <span class="text-[10px] uppercase tracking-widest text-gold font-bold">Grade VII • Mahabalipuram Relief &amp; Asamyuta Hastas</span>
+            <h2 class="text-sm sm:text-base font-bold text-white flex items-center gap-2">
+              <span>Rock-Cut Relief &amp; Gesture Studio</span>
+              <span id="g7-hasta-status" class="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-200">Target: Pataka Hasta</span>
+            </h2>
+          </div>
+
+          <!-- Target Hasta Gesture Selector -->
+          <div class="flex items-center gap-1.5 overflow-x-auto">
+            <button data-hasta="pataka" class="hasta-btn hud-pill-active px-2.5 py-1 rounded-xl text-xs font-semibold transition">✋ Pataka (Flag)</button>
+            <button data-hasta="anjali" class="hasta-btn bg-white/10 hover:bg-white/20 px-2.5 py-1 rounded-xl text-xs font-semibold transition">🙏 Anjali (Salutation)</button>
+            <button data-hasta="kartari" class="hasta-btn bg-white/10 hover:bg-white/20 px-2.5 py-1 rounded-xl text-xs font-semibold transition">✌️ Kartarimukha</button>
+            <button data-hasta="mayura" class="hasta-btn bg-white/10 hover:bg-white/20 px-2.5 py-1 rounded-xl text-xs font-semibold transition">👌 Mayura (Peacock)</button>
+          </div>
+        </div>
+
+        <!-- Sliders: Virtual Sun Azimuth, Sun Elevation, Proportion Grid Toggle -->
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+          <div class="bg-black/25 rounded-2xl p-2.5 border border-white/10">
+            <div class="flex justify-between text-xs mb-1">
+              <span class="text-sandstone font-medium">☀️ Sun Azimuth (Angle)</span>
+              <span id="val-sun-az" class="text-gold font-bold">45°</span>
+            </div>
+            <input type="range" id="slider-sun-az" min="-180" max="180" value="45" />
+          </div>
+
+          <div class="bg-black/25 rounded-2xl p-2.5 border border-white/10">
+            <div class="flex justify-between text-xs mb-1">
+              <span class="text-sandstone font-medium">🌄 Sun Elevation (Shade)</span>
+              <span id="val-sun-el" class="text-gold font-bold">35°</span>
+            </div>
+            <input type="range" id="slider-sun-el" min="5" max="85" value="35" />
+          </div>
+
+          <div class="bg-black/25 rounded-2xl p-2.5 border border-white/10 flex items-center justify-between gap-2">
+            <div>
+              <div class="text-xs font-semibold text-sandstone">Tala Proportion Grid</div>
+              <div class="text-[10px] text-sandstone/70">Classical facial ratios</div>
+            </div>
+            <button id="btn-toggle-proportions" class="px-3 py-1.5 rounded-xl bg-white/15 hover:bg-terracotta text-white text-xs font-semibold border border-gold/40 transition">
+              OFF
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ==================== GRADE VIII CONTROLS ==================== -->
+      <div id="controls-grade-8" class="grade-panel hidden space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2">
+          <div>
+            <span class="text-[10px] uppercase tracking-widest text-gold font-bold">Grade VIII • Integrated Puppet Theatre &amp; Heritage Crafts</span>
+            <h2 class="text-sm sm:text-base font-bold text-white">Upcycled Puppet Stage &amp; Craft Shader</h2>
+          </div>
+
+          <!-- Craft Material Texture Switcher -->
+          <div class="flex items-center gap-1.5 overflow-x-auto">
+            <button data-craft="dhokra" class="craft-btn hud-pill-active px-2.5 py-1.5 rounded-xl text-xs font-semibold transition">🏺 Dhokra Bronze</button>
+            <button data-craft="sanjhi" class="craft-btn bg-white/10 hover:bg-white/20 px-2.5 py-1.5 rounded-xl text-xs font-semibold transition">✂️ Sanjhi Cutout</button>
+            <button data-craft="kalamkari" class="craft-btn bg-white/10 hover:bg-white/20 px-2.5 py-1.5 rounded-xl text-xs font-semibold transition">🧵 Kalamkari Print</button>
+            <button data-craft="papier" class="craft-btn bg-white/10 hover:bg-white/20 px-2.5 py-1.5 rounded-xl text-xs font-semibold transition">📰 Papier-Mâché</button>
+          </div>
+        </div>
+
+        <!-- Stage Lighting, Puppet Dance Motion, and Multi-Track Audio Mixer -->
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+          <div class="bg-black/25 rounded-2xl p-2.5 border border-white/10">
+            <div class="flex justify-between text-xs mb-1">
+              <span class="text-sandstone font-medium">🎭 Puppet Performance</span>
+              <span id="val-puppet-speed" class="text-gold font-bold">Active</span>
+            </div>
+            <input type="range" id="slider-puppet-dance" min="0" max="100" value="60" />
+          </div>
+
+          <div class="bg-black/25 rounded-2xl p-2.5 border border-white/10">
+            <div class="flex justify-between text-xs mb-1">
+              <span class="text-sandstone font-medium">💡 Stage Spotlight Warmth</span>
+              <span id="val-stage-light" class="text-gold font-bold">Warm Gold</span>
+            </div>
+            <input type="range" id="slider-stage-light" min="0" max="100" value="75" />
+          </div>
+
+          <div class="bg-black/25 rounded-2xl p-2.5 border border-white/10 flex items-center justify-between gap-1.5">
+            <button id="btn-mix-tabla" class="flex-1 py-1.5 px-2 rounded-xl bg-terracotta/80 border border-gold/50 text-[11px] font-semibold text-white">🥁 Tabla</button>
+            <button id="btn-mix-bansuri" class="flex-1 py-1.5 px-2 rounded-xl bg-terracotta/80 border border-gold/50 text-[11px] font-semibold text-white">🪈 Bansuri</button>
+            <button id="btn-stage-cue" class="flex-1 py-1.5 px-2 rounded-xl bg-amber-500/25 hover:bg-amber-500/40 border border-gold/50 text-[11px] font-semibold text-amber-200">🎬 Cue</button>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </section>
+
+  <!-- SLIDE-OVER DRAWER: NCERT KRITI CURRICULUM & CLASSROOM EVALUATION RUBRIC -->
+  <div id="rubric-drawer" class="fixed inset-0 z-50 hidden">
+    <div id="rubric-backdrop" class="absolute inset-0 bg-black/70 backdrop-blur-sm"></div>
+    <aside class="absolute right-0 top-0 bottom-0 w-full max-w-2xl bg-[#181420] border-l border-gold/40 shadow-2xl flex flex-col overflow-hidden">
+      <!-- Drawer Header -->
+      <div class="p-4 sm:p-5 border-b border-gold/25 flex items-center justify-between bg-gradient-to-r from-[#261D2E] to-[#1B1724]">
+        <div>
+          <span class="text-[11px] uppercase tracking-widest text-gold font-bold">NCERT Kriti Framework Alignment</span>
+          <h2 class="font-display text-lg sm:text-xl font-bold text-amber-100">Curriculum Matrix &amp; Testing Rubric</h2>
+        </div>
+        <button id="btn-close-rubric" class="w-9 h-9 rounded-xl bg-white/10 hover:bg-white/20 flex items-center justify-center text-lg">✕</button>
+      </div>
+
+      <!-- Drawer Body -->
+      <div class="p-4 sm:p-6 overflow-y-auto space-y-6 flex-1 text-sm">
+
+        <!-- Interactive Classroom Group Scoring Rubric -->
+        <div class="rounded-2xl bg-white/5 border border-gold/30 p-4 space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 class="font-bold text-base text-amber-200">Classroom Assessment Rubric (Grades VI–VIII)</h3>
+              <p class="text-xs text-sandstone/80">Score student groups live during AR testing sessions</p>
+            </div>
+            <div class="px-3 py-1.5 rounded-xl bg-terracotta/40 border border-gold/50 text-right">
+              <div class="text-[10px] uppercase text-amber-200">Total Score</div>
+              <div id="rubric-total-score" class="text-base font-extrabold text-white">12 / 16</div>
+            </div>
+          </div>
+
+          <div class="space-y-3" id="rubric-criteria-list">
+            <!-- Criterion 1 -->
+            <div class="p-3 rounded-xl bg-black/30 border border-white/10">
+              <div class="flex justify-between items-center mb-1">
+                <span class="font-semibold text-amber-100">1. Visual &amp; Material Handiwork</span>
+                <span class="text-xs font-bold text-gold" id="score-label-1">3 / 4</span>
+              </div>
+              <p class="text-xs text-sandstone/75 mb-2">Accuracy in mask symmetry/proportions (VI–VII) &amp; upcycled craft textures (VIII).</p>
+              <input type="range" min="1" max="4" value="3" data-crit="1" class="rubric-slider" />
+            </div>
+
+            <!-- Criterion 2 -->
+            <div class="p-3 rounded-xl bg-black/30 border border-white/10">
+              <div class="flex justify-between items-center mb-1">
+                <span class="font-semibold text-amber-100">2. Expressive Accuracy (Bhava / Rasa)</span>
+                <span class="text-xs font-bold text-gold" id="score-label-2">3 / 4</span>
+              </div>
+              <p class="text-xs text-sandstone/75 mb-2">Pairing facial expressions, Asamyuta Hastas, or puppet movement with intended emotion.</p>
+              <input type="range" min="1" max="4" value="3" data-crit="2" class="rubric-slider" />
+            </div>
+
+            <!-- Criterion 3 -->
+            <div class="p-3 rounded-xl bg-black/30 border border-white/10">
+              <div class="flex justify-between items-center mb-1">
+                <span class="font-semibold text-amber-100">3. AR Tool Usability &amp; Exploration</span>
+                <span class="text-xs font-bold text-gold" id="score-label-3">3 / 4</span>
+              </div>
+              <p class="text-xs text-sandstone/75 mb-2">Independent control of 3D rotation, sun shadow angles, sketch scanning, and craft shaders.</p>
+              <input type="range" min="1" max="4" value="3" data-crit="3" class="rubric-slider" />
+            </div>
+
+            <!-- Criterion 4 -->
+            <div class="p-3 rounded-xl bg-black/30 border border-white/10">
+              <div class="flex justify-between items-center mb-1">
+                <span class="font-semibold text-amber-100">4. Peer Collaboration &amp; Integration</span>
+                <span class="text-xs font-bold text-gold" id="score-label-4">3 / 4</span>
+              </div>
+              <p class="text-xs text-sandstone/75 mb-2">Teamwork during script-writing, puppet manipulation, and multi-art theatre cues.</p>
+              <input type="range" min="1" max="4" value="3" data-crit="4" class="rubric-slider" />
+            </div>
+          </div>
+
+          <div class="flex justify-end gap-2">
+            <button id="btn-copy-rubric" class="px-4 py-2 rounded-xl bg-gradient-to-r from-terracotta to-amber-700 border border-gold/60 text-xs font-bold text-white shadow">
+              📋 Copy Evaluation Summary
+            </button>
+          </div>
+        </div>
+
+        <!-- NCERT Kriti Framework Matrix Table -->
+        <div class="space-y-2">
+          <h3 class="font-bold text-base text-amber-200">NCERT Kriti Competency Matrix</h3>
+          <div class="overflow-x-auto rounded-2xl border border-white/15">
+            <table class="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr class="bg-terracotta/30 text-amber-200 border-b border-white/15">
+                  <th class="p-2.5 font-bold">Art Domain</th>
+                  <th class="p-2.5 font-bold">Grade VI</th>
+                  <th class="p-2.5 font-bold">Grade VII</th>
+                  <th class="p-2.5 font-bold">Grade VIII</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-white/10 bg-black/25 text-sandstone">
+                <tr>
+                  <td class="p-2.5 font-semibold text-white">Visual Arts</td>
+                  <td class="p-2.5">Basic shapes, symmetrical mask design, light &amp; shade.</td>
+                  <td class="p-2.5">Facial proportions, clay relief, heritage sculptures.</td>
+                  <td class="p-2.5">Perspective drawing, sustainable materials (papier-mâché, Dhokra).</td>
+                </tr>
+                <tr>
+                  <td class="p-2.5 font-semibold text-white">Theatre</td>
+                  <td class="p-2.5">Recognizing Navarasas &amp; using paper/cardboard masks.</td>
+                  <td class="p-2.5">Mime techniques, non-verbal expression, stage design.</td>
+                  <td class="p-2.5">Full script-writing, dialogue editing &amp; stage production.</td>
+                </tr>
+                <tr>
+                  <td class="p-2.5 font-semibold text-white">Dance &amp; Movement</td>
+                  <td class="p-2.5">Body awareness &amp; simple rhythmic motion.</td>
+                  <td class="p-2.5">Gesture recognition (Hastas) in classical dance/sculpture.</td>
+                  <td class="p-2.5">Choreographing movements &amp; hasta communication.</td>
+                </tr>
+                <tr>
+                  <td class="p-2.5 font-semibold text-white">Music</td>
+                  <td class="p-2.5">Connecting musical sounds to emotions (Bhava).</td>
+                  <td class="p-2.5">Analyzing tempo, instrument layers &amp; mood.</td>
+                  <td class="p-2.5">Integrating live soundscapes into dramatic scenes.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+      </div>
+    </aside>
+  </div>
+
+  <script>
+    /**
+     * ============================================================================
+     * NAVARASA & SCULPTURES ALIVE — CORE APPLICATION ARCHITECTURE
+     * ============================================================================
+     * 1. Navarasa & Cultural Knowledge Base (9 Rasas, Ragas, Colors, Expressions)
+     * 2. Procedural Web Audio Synthesizer (Tanpura, Tabla, Bansuri, Folk SFX)
+     * 3. Three.js Procedural 3D Models & Custom Craft Textures:
+     *    - Grade VI: Expressive 3D Theatrical Mask with dynamic brows, mouth & tilak
+     *    - Grade VII: Mahabalipuram-style Rock-Cut Relief + Sun Shadow Rig + Tala Grid
+     *    - Grade VIII: Proscenium Puppet Stage + Articulated Puppets + Craft Shaders
+     * 4. Camera Stream, Sketch Color/Pattern Scanner, MediaPipe FaceMesh & Hands
+     * 5. WebXR 'immersive-ar' Session Handler + Touch/Mouse Orbit Controls
+     */
+
+    // --------------------------------------------------------------------------
+    // 1. NAVARASA KNOWLEDGE BASE (Traditional Natyashastra Color & Bhava Mapping)
+    // --------------------------------------------------------------------------
+    const NAVARASAS = [
+      {
+        id: 'raudra',
+        name: 'Raudra',
+        english: 'Fury',
+        emoji: '😠',
+        primary: '#C92A1D',
+        secondary: '#F59E0B',
+        accent: '#1F1418',
+        browTilt: 0.72,
+        mouthCurve: -0.65,
+        eyeScale: 1.25,
+        ragaNotes: [261.63, 277.18, 329.63, 349.23, 392.00, 415.30, 493.88], // Bhairav-like intense intervals
+        tempo: 155
+      },
+      {
+        id: 'hasya',
+        name: 'Hasya',
+        english: 'Joy',
+        emoji: '😄',
+        primary: '#F3F4F6',
+        secondary: '#FBBF24',
+        accent: '#D97706',
+        browTilt: -0.35,
+        mouthCurve: 0.85,
+        eyeScale: 0.95,
+        ragaNotes: [261.63, 293.66, 329.63, 392.00, 440.00, 523.25], // Bilawal / Mohanam bright pentatonic
+        tempo: 135
+      },
+      {
+        id: 'shringara',
+        name: 'Shringara',
+        english: 'Love / Beauty',
+        emoji: '🥰',
+        primary: '#15803D',
+        secondary: '#FACC15',
+        accent: '#BE185D',
+        browTilt: -0.25,
+        mouthCurve: 0.55,
+        eyeScale: 1.05,
+        ragaNotes: [261.63, 293.66, 329.63, 369.99, 392.00, 440.00, 493.88], // Yaman Lydian warmth
+        tempo: 95
+      },
+      {
+        id: 'karuna',
+        name: 'Karuna',
+        english: 'Compassion',
+        emoji: '😢',
+        primary: '#94A3B8',
+        secondary: '#38BDF8',
+        accent: '#1E3A8A',
+        browTilt: -0.65,
+        mouthCurve: -0.50,
+        eyeScale: 0.85,
+        ragaNotes: [261.63, 277.18, 311.13, 349.23, 392.00, 415.30, 466.16], // Bhairavi pathos
+        tempo: 72
+      },
+      {
+        id: 'veera',
+        name: 'Veera',
+        english: 'Heroism',
+        emoji: '😤',
+        primary: '#EA580C',
+        secondary: '#FDE047',
+        accent: '#7C2D12',
+        browTilt: 0.38,
+        mouthCurve: 0.25,
+        eyeScale: 1.15,
+        ragaNotes: [261.63, 293.66, 329.63, 349.23, 392.00, 440.00, 493.88], // Shankarabharanam majestic
+        tempo: 128
+      },
+      {
+        id: 'bhayanaka',
+        name: 'Bhayanaka',
+        english: 'Fear',
+        emoji: '😨',
+        primary: '#1E1B2E',
+        secondary: '#A855F7',
+        accent: '#E11D48',
+        browTilt: -0.55,
+        mouthCurve: -0.75,
+        eyeScale: 1.38,
+        ragaNotes: [261.63, 277.18, 311.13, 369.99, 392.00, 415.30], // Todi tension
+        tempo: 165
+      },
+      {
+        id: 'bibhatsa',
+        name: 'Bibhatsa',
+        english: 'Disgust',
+        emoji: '🤢',
+        primary: '#1D4ED8',
+        secondary: '#84CC16',
+        accent: '#1E293B',
+        browTilt: 0.55,
+        mouthCurve: -0.80,
+        eyeScale: 0.78,
+        ragaNotes: [261.63, 277.18, 329.63, 369.99, 415.30, 466.16],
+        tempo: 105
+      },
+      {
+        id: 'adbhuta',
+        name: 'Adbhuta',
+        english: 'Wonder',
+        emoji: '😲',
+        primary: '#EAB308',
+        secondary: '#FEF08A',
+        accent: '#B45309',
+        browTilt: -0.70,
+        mouthCurve: 0.40,
+        eyeScale: 1.35,
+        ragaNotes: [261.63, 329.63, 369.99, 392.00, 493.88, 523.25], // Hamsadhwani / Lydian sparkle
+        tempo: 118
+      },
+      {
+        id: 'shanta',
+        name: 'Shanta',
+        english: 'Peace',
+        emoji: '😌',
+        primary: '#F8FAFC',
+        secondary: '#D4AF37',
+        accent: '#0F766E',
+        browTilt: 0.0,
+        mouthCurve: 0.22,
+        eyeScale: 0.80,
+        ragaNotes: [261.63, 293.66, 349.23, 392.00, 466.16, 523.25], // Durga / Madhyamavati serene
+        tempo: 68
+      }
+    ];
+
+    // --------------------------------------------------------------------------
+    // 2. APPLICATION STATE
+    // --------------------------------------------------------------------------
+    const AppState = {
+      grade: 6,
+      currentRasa: NAVARASAS[0],
+      customPalette: null, // Overridden when user scans a physical drawing
+      browOverride: 0.65,
+      extrudeScale: 1.0,
+      showSymmetry: true,
+
+      // Grade VII state
+      sunAzimuth: 45,
+      sunElevation: 35,
+      showProportions: false,
+      targetHasta: 'pataka',
+      detectedHasta: null,
+
+      // Grade VIII state
+      craftStyle: 'dhokra',
+      puppetDanceSpeed: 0.6,
+      stageLightWarmth: 0.75,
+      mixTabla: true,
+      mixBansuri: true,
+
+      // Camera & Tracking state
+      cameraActive: false,
+      facingMode: 'user',
+      faceDetected: false,
+      faceTransform: { x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0, scale: 1 },
+      handLandmarks: null,
+
+      // User Orbit Rotation (touch/mouse drag)
+      orbitRotX: 0,
+      orbitRotY: 0,
+      isDragging: false,
+      prevPointer: { x: 0, y: 0 },
+
+      // Audio state
+      audioPlaying: false
+    };
+
+    // --------------------------------------------------------------------------
+    // 3. PROCEDURAL WEB AUDIO SYNTHESIZER (Tanpura, Tabla, Bansuri & Folk SFX)
+    // --------------------------------------------------------------------------
+    class IndianRagaSynth {
+      constructor() {
+        this.ctx = null;
+        this.masterGain = null;
+        this.droneGain = null;
+        this.isRunning = false;
+        this.stepTimer = null;
+        this.stepCount = 0;
+      }
+
+      init() {
+        if (this.ctx) return;
+        const AudioContext = window.AudioContext || window.webkitAudioContext;
+        this.ctx = new AudioContext();
+        this.masterGain = this.ctx.createGain();
+        this.masterGain.gain.value = 0.35;
+        this.masterGain.connect(this.ctx.destination);
+      }
+
+      start() {
+        this.init();
+        if (this.ctx.state === 'suspended') this.ctx.resume();
+        if (this.isRunning) return;
+        this.isRunning = true;
+
+        // Continuous Tanpura Drone (Sa - Pa - Sa')
+        this.droneGain = this.ctx.createGain();
+        this.droneGain.gain.setValueAtTime(0.001, this.ctx.currentTime);
+        this.droneGain.gain.exponentialRampToValueAtTime(0.11, this.ctx.currentTime + 1.2);
+        this.droneGain.connect(this.masterGain);
+
+        const droneFreqs = [130.81, 196.00, 261.63]; // C3, G3, C4
+        this.droneOscs = droneFreqs.map((freq, idx) => {
+          const osc = this.ctx.createOscillator();
+          const filter = this.ctx.createBiquadFilter();
+          osc.type = idx === 1 ? 'triangle' : 'sawtooth';
+          osc.frequency.value = freq;
+          filter.type = 'lowpass';
+          filter.frequency.value = 520;
+          osc.connect(filter);
+          filter.connect(this.droneGain);
+          osc.start();
+          return osc;
+        });
+
+        this.scheduleLoop();
+      }
+
+      stop() {
+        this.isRunning = false;
+        if (this.stepTimer) clearTimeout(this.stepTimer);
+        if (this.droneOscs) {
+          this.droneOscs.forEach(osc => { try { osc.stop(); } catch (e) {} });
+          this.droneOscs = null;
+        }
+      }
+
+      scheduleLoop() {
+        if (!this.isRunning) return;
+        const rasa = AppState.currentRasa;
+        const beatMs = (60 / rasa.tempo) * 1000 * 0.5;
+
+        // Tabla rhythmic bol on beats
+        if (AppState.mixTabla) {
+          if (this.stepCount % 4 === 0) this.playTabla('dha');
+          else if (this.stepCount % 4 === 2) this.playTabla('tin');
+          else if (this.stepCount % 2 === 1) this.playTabla('na');
+        }
+
+        // Bansuri melodic motif phrase
+        if (AppState.mixBansuri && (this.stepCount % 2 === 0 || Math.random() > 0.45)) {
+          const notes = rasa.ragaNotes;
+          const note = notes[Math.floor(Math.random() * notes.length)];
+          this.playBansuriNote(note, beatMs / 1000 * 1.4);
+        }
+
+        this.stepCount++;
+        this.stepTimer = setTimeout(() => this.scheduleLoop(), beatMs);
+      }
+
+      playTabla(bol) {
+        if (!this.ctx) return;
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+
+        if (bol === 'dha') {
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(145, now);
+          osc.frequency.exponentialRampToValueAtTime(62, now + 0.24);
+          gain.gain.setValueAtTime(0.32, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+        } else {
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(bol === 'tin' ? 390 : 520, now);
+          osc.frequency.exponentialRampToValueAtTime(260, now + 0.12);
+          gain.gain.setValueAtTime(0.16, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+        }
+
+        osc.connect(gain);
+        gain.connect(this.masterGain);
+        osc.start(now);
+        osc.stop(now + 0.28);
+      }
+
+      playBansuriNote(freq, duration) {
+        if (!this.ctx) return;
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        const filter = this.ctx.createBiquadFilter();
+
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq * 0.985, now);
+        osc.frequency.linearRampToValueAtTime(freq, now + 0.08); // Meend glide
+
+        filter.type = 'lowpass';
+        filter.frequency.value = 1400;
+
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.linearRampToValueAtTime(0.14, now + 0.07);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+
+        osc.connect(filter);
+        filter.connect(gain);
+        gain.connect(this.masterGain);
+        osc.start(now);
+        osc.stop(now + duration + 0.05);
+      }
+
+      // Puppet & Theatre Sound Effects (Ghungroo, Damaru, Shankh)
+      playSFX(type) {
+        this.init();
+        if (this.ctx.state === 'suspended') this.ctx.resume();
+        const now = this.ctx.currentTime;
+
+        if (type === 'ghungroo') {
+          // Shimmering metallic ankle bells
+          [2400, 3150, 4200, 5300].forEach((f, i) => {
+            const osc = this.ctx.createOscillator();
+            const g = this.ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.value = f + Math.random() * 180;
+            g.gain.setValueAtTime(0.12, now + i * 0.02);
+            g.gain.exponentialRampToValueAtTime(0.001, now + 0.35 + i * 0.03);
+            osc.connect(g);
+            g.connect(this.masterGain);
+            osc.start(now + i * 0.02);
+            osc.stop(now + 0.42);
+          });
+        } else if (type === 'damaru') {
+          // Rapid double-headed drum roll
+          [0, 0.09, 0.18, 0.27].forEach((offset, i) => {
+            const osc = this.ctx.createOscillator();
+            const g = this.ctx.createGain();
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(i % 2 === 0 ? 230 : 310, now + offset);
+            osc.frequency.exponentialRampToValueAtTime(110, now + offset + 0.08);
+            g.gain.setValueAtTime(0.28, now + offset);
+            g.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.085);
+            osc.connect(g);
+            g.connect(this.masterGain);
+            osc.start(now + offset);
+            osc.stop(now + offset + 0.09);
+          });
+        } else if (type === 'shankh') {
+          // Resonant Conch Shell call
+          const osc = this.ctx.createOscillator();
+          const g = this.ctx.createGain();
+          osc.type = 'sawtooth';
+          const filter = this.ctx.createBiquadFilter();
+          filter.type = 'bandpass';
+          filter.frequency.value = 580;
+          filter.Q.value = 4;
+
+          osc.frequency.setValueAtTime(340, now);
+          osc.frequency.linearRampToValueAtTime(392, now + 0.35);
+          osc.frequency.setValueAtTime(392, now + 0.9);
+
+          g.gain.setValueAtTime(0.001, now);
+          g.gain.linearRampToValueAtTime(0.25, now + 0.2);
+          g.gain.exponentialRampToValueAtTime(0.001, now + 1.25);
+
+          osc.connect(filter);
+          filter.connect(g);
+          g.connect(this.masterGain);
+          osc.start(now);
+          osc.stop(now + 1.3);
+        }
+      }
+    }
+
+    const ragaSynth = new IndianRagaSynth();
+
+    // --------------------------------------------------------------------------
+    // 4. PROCEDURAL CRAFT TEXTURE GENERATOR (Grade VIII Regional Crafts)
+    // --------------------------------------------------------------------------
+    function createCraftTexture(style) {
+      const canvas = document.createElement('canvas');
+      canvas.width = 256;
+      canvas.height = 256;
+      const ctx = canvas.getContext('2d');
+
+      if (style === 'dhokra') {
+        // Dhokra lost-wax brass/bronze patina with coiled wire ridges
+        ctx.fillStyle = '#5C4326';
+        ctx.fillRect(0, 0, 256, 256);
+        for (let y = 0; y < 256; y += 8) {
+          ctx.strokeStyle = y % 16 === 0 ? '#D4AF37' : '#3B2A16';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.moveTo(0, y);
+          ctx.lineTo(256, y);
+          ctx.stroke();
+        }
+        // Oxidized turquoise patina speckles
+        ctx.fillStyle = 'rgba(45, 138, 126, 0.35)';
+        for (let i = 0; i < 90; i++) {
+          ctx.beginPath();
+          ctx.arc(Math.random() * 256, Math.random() * 256, 4 + Math.random() * 8, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      } else if (style === 'sanjhi') {
+        // Sanjhi Mathura paper stencil cutout lattice
+        ctx.fillStyle = '#FDF6E3';
+        ctx.fillRect(0, 0, 256, 256);
+        ctx.strokeStyle = '#B91C1C';
+        ctx.lineWidth = 4;
+        for (let x = 32; x < 256; x += 64) {
+          for (let y = 32; y < 256; y += 64) {
+            ctx.beginPath();
+            ctx.arc(x, y, 24, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.moveTo(x - 24, y);
+            ctx.lineTo(x + 24, y);
+            ctx.moveTo(x, y - 24);
+            ctx.lineTo(x, y + 24);
+            ctx.stroke();
+          }
+        }
+      } else if (style === 'kalamkari') {
+        // Kalamkari / Bagru natural dye block-print floral motif
+        ctx.fillStyle = '#F3E5AB';
+        ctx.fillRect(0, 0, 256, 256);
+        for (let x = 32; x < 256; x += 64) {
+          for (let y = 32; y < 256; y += 64) {
+            ctx.fillStyle = '#991B1B';
+            ctx.beginPath();
+            ctx.arc(x, y, 16, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = '#1E3A8A';
+            ctx.beginPath();
+            ctx.arc(x, y, 7, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+      } else {
+        // Upcycled Newspaper Papier-Mâché
+        ctx.fillStyle = '#D6D3CD';
+        ctx.fillRect(0, 0, 256, 256);
+        ctx.fillStyle = '#57534E';
+        ctx.font = '10px serif';
+        for (let y = 12; y < 256; y += 14) {
+          ctx.fillText('KRITI ART STUDIO • UPCYCLED CRAFT • INDIA', 8, y);
+        }
+      }
+
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(2, 2);
+      return tex;
+    }
+
+    // --------------------------------------------------------------------------
+    // 5. THREE.JS 3D SCENE & GRADE-SPECIFIC PROCEDURAL MODELS
+    // --------------------------------------------------------------------------
+    const canvas3D = document.getElementById('three-canvas');
+    const renderer = new THREE.WebGLRenderer({
+      canvas: canvas3D,
+      alpha: true,
+      antialias: true,
+      preserveDrawingBuffer: true
+    });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.xr.enabled = true;
+
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 100);
+    camera.position.set(0, 0.1, 4.2);
+
+    // Lighting Rig
+    const ambientLight = new THREE.AmbientLight(0xfff4e0, 0.65);
+    scene.add(ambientLight);
+
+    const sunLight = new THREE.DirectionalLight(0xffe6b3, 1.35);
+    sunLight.position.set(2.5, 3.0, 3.5);
+    sunLight.castShadow = true;
+    scene.add(sunLight);
+
+    const rimLight = new THREE.DirectionalLight(0x6366f1, 0.55);
+    rimLight.position.set(-2.5, -1.5, -2.0);
+    scene.add(rimLight);
+
+    // Root container for all AR models
+    const arWorldRoot = new THREE.Group();
+    scene.add(arWorldRoot);
+
+    // ==========================================================================
+    // MODEL A: GRADE VI — NAVARASA THEATRICAL AR MASK
+    // ==========================================================================
+    const maskGroup = new THREE.Group();
+    arWorldRoot.add(maskGroup);
+
+    const maskBaseMat = new THREE.MeshStandardMaterial({
+      color: 0xc92a1d,
+      roughness: 0.38,
+      metalness: 0.18
+    });
+    const maskGoldMat = new THREE.MeshStandardMaterial({
+      color: 0xd4af37,
+      roughness: 0.25,
+      metalness: 0.78
+    });
+    const maskDarkMat = new THREE.MeshStandardMaterial({
+      color: 0x181216,
+      roughness: 0.5
+    });
+
+    // Sculpted Face Base (Deformed Sphere for expressive cheekbones & chin)
+    const faceGeo = new THREE.SphereGeometry(0.95, 36, 36);
+    const posAttr = faceGeo.attributes.position;
+    for (let i = 0; i < posAttr.count; i++) {
+      let x = posAttr.getX(i);
+      let y = posAttr.getY(i);
+      let z = posAttr.getZ(i);
+      // Taper chin & flatten back into wearable theatrical mask shell
+      if (y < 0) x *= (1 + y * 0.28);
+      y *= 1.22;
+      if (z < 0) z *= 0.35;
+      posAttr.setXYZ(i, x, y, z);
+    }
+    faceGeo.computeVertexNormals();
+    const maskFaceMesh = new THREE.Mesh(faceGeo, maskBaseMat);
+    maskGroup.add(maskFaceMesh);
+
+    // Ornate Kathakali/Chhau-inspired Crown (Kireetam)
+    const crownGroup = new THREE.Group();
+    crownGroup.position.set(0, 1.05, 0.1);
+    const crownDisc = new THREE.Mesh(new THREE.CylinderGeometry(0.88, 0.72, 0.14, 32), maskGoldMat);
+    crownDisc.rotation.x = Math.PI / 2;
+    crownGroup.add(crownDisc);
+
+    const crownInner = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.62, 0.17, 24), maskBaseMat);
+    crownInner.rotation.x = Math.PI / 2;
+    crownGroup.add(crownInner);
+    maskGroup.add(crownGroup);
+
+    // Forehead Tilak Ornament
+    const tilakMesh = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.34, 16), maskGoldMat);
+    tilakMesh.position.set(0, 0.45, 0.94);
+    maskGroup.add(tilakMesh);
+
+    // Expressive Eyes (Left & Right)
+    function createMaskEye(side) {
+      const eyeHolder = new THREE.Group();
+      eyeHolder.position.set(side * 0.34, 0.18, 0.85);
+      const sclera = new THREE.Mesh(new THREE.SphereGeometry(0.15, 20, 20), new THREE.MeshStandardMaterial({ color: 0xfffdf7 }));
+      sclera.scale.set(1.25, 0.78, 0.5);
+      const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.075, 16, 16), maskDarkMat);
+      pupil.position.z = 0.06;
+      const rim = new THREE.Mesh(new THREE.TorusGeometry(0.155, 0.022, 12, 24), maskDarkMat);
+      rim.scale.set(1.25, 0.8, 1);
+      eyeHolder.add(sclera, pupil, rim);
+      return eyeHolder;
+    }
+    const leftEye = createMaskEye(-1);
+    const rightEye = createMaskEye(1);
+    maskGroup.add(leftEye, rightEye);
+
+    // Articulated Eyebrows (Tilt dynamically with Navarasa Bhava slider)
+    function createEyebrow(side) {
+      const brow = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.07, 0.09), maskDarkMat);
+      brow.position.set(side * 0.35, 0.38, 0.91);
+      return brow;
+    }
+    const leftBrow = createEyebrow(-1);
+    const rightBrow = createEyebrow(1);
+    maskGroup.add(leftBrow, rightBrow);
+
+    // Sculpted Nose
+    const noseMesh = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.38, 16), maskBaseMat);
+    noseMesh.position.set(0, -0.04, 0.98);
+    noseMesh.rotation.x = 0.25;
+    maskGroup.add(noseMesh);
+
+    // Articulated Mouth (Curves up for Hasya/Shringara, down for Raudra/Karuna)
+    const mouthGroup = new THREE.Group();
+    mouthGroup.position.set(0, -0.45, 0.88);
+    const lipsMesh = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.055, 12, 24, Math.PI), maskGoldMat);
+    mouthGroup.add(lipsMesh);
+    maskGroup.add(mouthGroup);
+
+    // Decorative Side Ear Ornaments (Kundalas)
+    [-1, 1].forEach(side => {
+      const ear = new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.04, 12, 24), maskGoldMat);
+      ear.position.set(side * 0.96, -0.05, 0.15);
+      ear.rotation.y = side * 0.4;
+      maskGroup.add(ear);
+    });
+
+    // ==========================================================================
+    // MODEL B: GRADE VII — MAHABALIPURAM ROCK-CUT RELIEF SCULPTURE
+    // ==========================================================================
+    const reliefGroup = new THREE.Group();
+    reliefGroup.visible = false;
+    arWorldRoot.add(reliefGroup);
+
+    const graniteMat = new THREE.MeshStandardMaterial({
+      color: 0xa89b8c,
+      roughness: 0.78,
+      metalness: 0.08
+    });
+
+    // Carved Granite Boulder Slab
+    const slabGeo = new THREE.BoxGeometry(2.3, 2.7, 0.45, 24, 24, 4);
+    const slabMesh = new THREE.Mesh(slabGeo, graniteMat);
+    slabMesh.receiveShadow = true;
+    slabMesh.castShadow = true;
+    reliefGroup.add(slabMesh);
+
+    // Carved Arch Niche (Kudu)
+    const archMesh = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.12, 16, 36, Math.PI), graniteMat);
+    archMesh.position.set(0, 0.2, 0.24);
+    archMesh.castShadow = true;
+    reliefGroup.add(archMesh);
+
+    // High-Relief Classical Deity / Sage Head & Torso
+    const reliefHead = new THREE.Mesh(new THREE.SphereGeometry(0.46, 32, 32), graniteMat);
+    reliefHead.scale.set(0.9, 1.15, 0.65);
+    reliefHead.position.set(0, 0.35, 0.34);
+    reliefHead.castShadow = true;
+    reliefHead.receiveShadow = true;
+    reliefGroup.add(reliefHead);
+
+    // Jatamakuta (Tiered Ascetic Crown)
+    for (let t = 0; t < 3; t++) {
+      const tier = new THREE.Mesh(new THREE.CylinderGeometry(0.32 - t * 0.07, 0.38 - t * 0.07, 0.18, 20), graniteMat);
+      tier.position.set(0, 0.85 + t * 0.15, 0.3);
+      tier.castShadow = true;
+      reliefGroup.add(tier);
+    }
+
+    // Relief Facial Features (Nose bridge, brow ridge, serene lips) so sun angle casts real shadows!
+    const reliefNose = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.24, 0.16), graniteMat);
+    reliefNose.position.set(0, 0.34, 0.62);
+    reliefNose.castShadow = true;
+    reliefGroup.add(reliefNose);
+
+    const reliefBrow = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.06, 0.12), graniteMat);
+    reliefBrow.position.set(0, 0.48, 0.58);
+    reliefBrow.castShadow = true;
+    reliefGroup.add(reliefBrow);
+
+    // Sculpted Shoulders & Abhaya/Pataka Raised Hand
+    const torsoMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.52, 0.65, 0.95, 24), graniteMat);
+    torsoMesh.scale.set(1.1, 1, 0.45);
+    torsoMesh.position.set(0, -0.55, 0.28);
+    torsoMesh.castShadow = true;
+    reliefGroup.add(torsoMesh);
+
+    const reliefHand = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.34, 0.12), graniteMat);
+    reliefHand.position.set(0.48, -0.25, 0.45);
+    reliefHand.rotation.z = -0.2;
+    reliefHand.castShadow = true;
+    reliefGroup.add(reliefHand);
+
+    // ==========================================================================
+    // MODEL C: GRADE VIII — INTEGRATED PUPPET THEATRE & CRAFT STAGE
+    // ==========================================================================
+    const stageGroup = new THREE.Group();
+    stageGroup.visible = false;
+    arWorldRoot.add(stageGroup);
+
+    const stageWoodMat = new THREE.MeshStandardMaterial({ color: 0x4a2511, roughness: 0.55 });
+    const stageVelvetMat = new THREE.MeshStandardMaterial({ color: 0x8b1e24, roughness: 0.7 });
+
+    // Wooden Stage Platform
+    const platform = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.18, 1.5), stageWoodMat);
+    platform.position.set(0, -1.05, 0);
+    stageGroup.add(platform);
+
+    // Proscenium Pillars & Ornate Top Arch
+    [-1.25, 1.25].forEach(x => {
+      const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 2.2, 16), maskGoldMat);
+      pillar.position.set(x, 0.05, 0.55);
+      stageGroup.add(pillar);
+    });
+    const topPelmet = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.32, 0.25), stageVelvetMat);
+    topPelmet.position.set(0, 1.15, 0.55);
+    stageGroup.add(topPelmet);
+
+    // Dynamic Craft Material for Puppets
+    const puppetCraftMat = new THREE.MeshStandardMaterial({
+      map: createCraftTexture('dhokra'),
+      roughness: 0.42,
+      metalness: 0.55
+    });
+
+    // Two Articulated Traditional Puppets (Kathputli / Shadow-3D Hybrid)
+    function createPuppet(xPos, scale = 1) {
+      const pGroup = new THREE.Group();
+      pGroup.position.set(xPos, -0.25, 0.1);
+      pGroup.scale.setScalar(scale);
+
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.22, 20, 20), puppetCraftMat);
+      head.position.y = 0.62;
+      const turban = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.07, 12, 20), maskGoldMat);
+      turban.position.y = 0.76;
+      turban.rotation.x = Math.PI / 2.4;
+
+      const body = new THREE.Mesh(new THREE.ConeGeometry(0.36, 0.95, 20), puppetCraftMat);
+      body.position.y = 0.05;
+
+      const leftArm = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.55, 12), puppetCraftMat);
+      leftArm.position.set(-0.34, 0.32, 0.08);
+      leftArm.rotation.z = 0.6;
+
+      const rightArm = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.55, 12), puppetCraftMat);
+      rightArm.position.set(0.34, 0.32, 0.08);
+      rightArm.rotation.z = -0.6;
+
+      pGroup.add(head, turban, body, leftArm, rightArm);
+      pGroup.userData = { leftArm, rightArm, head };
+      return pGroup;
+    }
+
+    const puppetLeft = createPuppet(-0.55, 1.0);
+    const puppetRight = createPuppet(0.55, 0.95);
+    stageGroup.add(puppetLeft, puppetRight);
+
+    // Stage Spotlight
+    const stageSpot = new THREE.SpotLight(0xffd27d, 1.8, 10, Math.PI / 4, 0.4);
+    stageSpot.position.set(0, 2.2, 2.2);
+    stageGroup.add(stageSpot);
+
+    // --------------------------------------------------------------------------
+    // 6. UPDATE VISUAL MODELS FROM STATE
+    // --------------------------------------------------------------------------
+    function applyRasaToMask() {
+      const r = AppState.currentRasa;
+      const pal = AppState.customPalette || {
+        primary: r.primary,
+        secondary: r.secondary,
+        accent: r.accent
+      };
+
+      maskBaseMat.color.set(pal.primary);
+      maskGoldMat.color.set(pal.secondary);
+      maskDarkMat.color.set(pal.accent);
+
+      // Brow angle driven by slider
+      const tilt = AppState.browOverride;
+      leftBrow.rotation.z = -tilt * 0.55;
+      rightBrow.rotation.z = tilt * 0.55;
+
+      // Mouth curve driven by Rasa
+      lipsMesh.rotation.z = r.mouthCurve >= 0 ? Math.PI : 0;
+      lipsMesh.scale.set(1, Math.max(0.45, Math.abs(r.mouthCurve)), 1);
+
+      // Eye intensity
+      leftEye.scale.setScalar(r.eyeScale);
+      rightEye.scale.setScalar(r.eyeScale);
+
+      // 3D Extrusion depth
+      maskGroup.scale.set(1, 1, AppState.extrudeScale);
+    }
+
+    function updateSunPosition() {
+      const azRad = THREE.MathUtils.degToRad(AppState.sunAzimuth);
+      const elRad = THREE.MathUtils.degToRad(AppState.sunElevation);
+      const dist = 4.5;
+      sunLight.position.set(
+        dist * Math.cos(elRad) * Math.sin(azRad),
+        dist * Math.sin(elRad),
+        dist * Math.cos(elRad) * Math.cos(azRad)
+      );
+    }
+
+    function updateCraftMaterial(style) {
+      AppState.craftStyle = style;
+      puppetCraftMat.map = createCraftTexture(style);
+      puppetCraftMat.metalness = style === 'dhokra' ? 0.65 : 0.1;
+      puppetCraftMat.roughness = style === 'dhokra' ? 0.32 : 0.72;
+      puppetCraftMat.needsUpdate = true;
+    }
+
+    // --------------------------------------------------------------------------
+    // 7. 2D HUD OVERLAY CANVAS (Symmetry Line, Proportion Grid, Hand Skeleton)
+    // --------------------------------------------------------------------------
+    const overlay2D = document.getElementById('overlay-2d-canvas');
+    const ctx2D = overlay2D.getContext('2d');
+
+    function resizeCanvases() {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      renderer.setSize(w, h);
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      overlay2D.width = w;
+      overlay2D.height = h;
+    }
+    window.addEventListener('resize', resizeCanvases);
+    resizeCanvases();
+
+    function draw2DOverlays() {
+      const w = overlay2D.width;
+      const h = overlay2D.height;
+      ctx2D.clearRect(0, 0, w, h);
+
+      // Grade VI: Vertical Facial Symmetry Axis
+      if (AppState.grade === 6 && AppState.showSymmetry) {
+        const cx = w * 0.5 + AppState.faceTransform.x * (w * 0.25);
+        ctx2D.save();
+        ctx2D.strokeStyle = 'rgba(212, 175, 55, 0.55)';
+        ctx2D.lineWidth = 1.5;
+        ctx2D.setLineDash([8, 6]);
+        ctx2D.beginPath();
+        ctx2D.moveTo(cx, h * 0.16);
+        ctx2D.lineTo(cx, h * 0.82);
+        ctx2D.stroke();
+
+        // Horizontal Eye & Mouth Proportion Guides
+        const cy = h * 0.48 - AppState.faceTransform.y * (h * 0.25);
+        ctx2D.beginPath();
+        ctx2D.moveTo(cx - 110, cy - 22);
+        ctx2D.lineTo(cx + 110, cy - 22);
+        ctx2D.moveTo(cx - 80, cy + 55);
+        ctx2D.lineTo(cx + 80, cy + 55);
+        ctx2D.stroke();
+        ctx2D.restore();
+      }
+
+      // Grade VII: Classical Indian Sculpture Tala Proportion Grid + Hand Skeleton
+      if (AppState.grade === 7) {
+        if (AppState.showProportions) {
+          const cx = w * 0.5;
+          const cy = h * 0.48;
+          ctx2D.save();
+          ctx2D.strokeStyle = 'rgba(232, 163, 23, 0.65)';
+          ctx2D.lineWidth = 1.2;
+          ctx2D.setLineDash([5, 5]);
+          // Vertical Brahmasutra central plumb line
+          ctx2D.beginPath();
+          ctx2D.moveTo(cx, cy - 170);
+          ctx2D.lineTo(cx, cy + 170);
+          ctx2D.stroke();
+
+          // Horizontal Tala divisions (Hairline, Brow, Nose tip, Chin)
+          [-120, -45, 25, 95].forEach((offsetY, idx) => {
+            ctx2D.beginPath();
+            ctx2D.moveTo(cx - 130, cy + offsetY);
+            ctx2D.lineTo(cx + 130, cy + offsetY);
+            ctx2D.stroke();
+            ctx2D.fillStyle = '#FDE68A';
+            ctx2D.font = '10px Inter, sans-serif';
+            const labels = ['Kesha (Hairline)', 'Bhru (Brow)', 'Nasa (Nose)', 'Hanu (Chin)'];
+            ctx2D.fillText(labels[idx], cx + 136, cy + offsetY + 3);
+          });
+          ctx2D.restore();
+        }
+
+        // Draw Live MediaPipe Hand Landmarks if detected
+        if (AppState.handLandmarks) {
+          ctx2D.save();
+          ctx2D.fillStyle = '#34D399';
+          ctx2D.strokeStyle = '#FBBF24';
+          ctx2D.lineWidth = 2;
+          for (const pt of AppState.handLandmarks) {
+            const px = (AppState.facingMode === 'user' ? (1 - pt.x) : pt.x) * w;
+            const py = pt.y * h;
+            ctx2D.beginPath();
+            ctx2D.arc(px, py, 5, 0, Math.PI * 2);
+            ctx2D.fill();
+            ctx2D.stroke();
+          }
+          ctx2D.restore();
+        }
+      }
+    }
+
+    // --------------------------------------------------------------------------
+    // 8. LIVE CAMERA, PHYSICAL SKETCH SAMPLER & MEDIAPIPE TRACKING
+    // --------------------------------------------------------------------------
+    const videoEl = document.getElementById('webcam-video');
+    const samplerCanvas = document.getElementById('sampler-canvas');
+    const samplerCtx = samplerCanvas.getContext('2d');
+    let mediaStream = null;
+    let faceMesh = null;
+    let handsTracker = null;
+    let visionBusy = false;
+
+    function initMediaPipe() {
+      try {
+        if (window.FaceMesh) {
+          faceMesh = new FaceMesh({
+            locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/${file}`
+          });
+          faceMesh.setOptions({
+            maxNumFaces: 1,
+            refineLandmarks: false,
+            minDetectionConfidence: 0.5,
+            minTrackingConfidence: 0.5
+          });
+          faceMesh.onResults((results) => {
+            if (results.multiFaceLandmarks && results.multiFaceLandmarks.length > 0) {
+              const lm = results.multiFaceLandmarks[0];
+              const nose = lm[1];
+              const leftCheek = lm[234];
+              const rightCheek = lm[454];
+              const forehead = lm[10];
+              const chin = lm[152];
+
+              const mirror = AppState.facingMode === 'user' ? -1 : 1;
+              AppState.faceDetected = true;
+              AppState.faceTransform.x = (nose.x - 0.5) * 3.2 * mirror;
+              AppState.faceTransform.y = -(nose.y - 0.48) * 2.6;
+              const faceWidth = Math.hypot(rightCheek.x - leftCheek.x, rightCheek.y - leftCheek.y);
+              AppState.faceTransform.scale = THREE.MathUtils.clamp(faceWidth * 3.3, 0.55, 1.75);
+              AppState.faceTransform.ry = (nose.x - (leftCheek.x + rightCheek.x) / 2) * 3.0 * mirror;
+              AppState.faceTransform.rx = (nose.y - (forehead.y + chin.y) / 2) * 2.5;
+
+              const badge = document.getElementById('g6-tracking-badge');
+              badge.textContent = 'Face Tracked Live ✓';
+              badge.className = 'text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/25 border border-emerald-400/50 text-emerald-200';
+            } else {
+              AppState.faceDetected = false;
+            }
+          });
+        }
+
+        if (window.Hands) {
+          handsTracker = new Hands({
+            locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+          });
+          handsTracker.setOptions({
+            maxNumHands: 2,
+            modelComplexity: 0,
+            minDetectionConfidence: 0.5,
+            minTrackingConfidence: 0.5
+          });
+          handsTracker.onResults((results) => {
+            if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+              const lm = results.multiHandLandmarks[0];
+              AppState.handLandmarks = lm;
+              classifyHasta(lm, results.multiHandLandmarks.length);
+            } else {
+              AppState.handLandmarks = null;
+            }
+          });
+        }
+      } catch (err) {
+        console.warn('MediaPipe initialization fallback active:', err);
+      }
+    }
+
+    // Heuristic Asamyuta/Samyuta Hasta Classifier from 21 Hand Landmarks
+    function classifyHasta(lm, handCount) {
+      const indexOpen = lm[8].y < lm[6].y;
+      const middleOpen = lm[12].y < lm[10].y;
+      const ringOpen = lm[16].y < lm[14].y;
+      const pinkyOpen = lm[20].y < lm[18].y;
+      const thumbIndexDist = Math.hypot(lm[4].x - lm[8].x, lm[4].y - lm[8].y);
+
+      let detected = 'pataka';
+      if (handCount >= 2) {
+        detected = 'anjali';
+      } else if (thumbIndexDist < 0.065 && middleOpen && ringOpen) {
+        detected = 'mayura';
+      } else if (indexOpen && middleOpen && !ringOpen && !pinkyOpen) {
+        detected = 'kartari';
+      } else if (indexOpen && middleOpen && ringOpen && pinkyOpen) {
+        detected = 'pataka';
+      }
+
+      const statusEl = document.getElementById('g7-hasta-status');
+      if (detected === AppState.targetHasta) {
+        statusEl.textContent = `✨ Matched: ${detected.toUpperCase()} Hasta!`;
+        statusEl.className = 'text-[10px] px-2.5 py-0.5 rounded-full bg-emerald-500/35 border border-emerald-300 text-emerald-100 font-bold';
+        reliefHand.scale.setScalar(1.22);
+      } else {
+        statusEl.textContent = `Detected: ${detected} • Target: ${AppState.targetHasta}`;
+        statusEl.className = 'text-[10px] px-2.5 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/40 text-amber-200';
+        reliefHand.scale.setScalar(1.0);
+      }
+    }
+
+    async function toggleCamera() {
+      const btnLabel = document.getElementById('btn-cam-label');
+      const statusDot = document.getElementById('cam-status-dot');
+      const statusText = document.getElementById('cam-status-text');
+      const flipBtn = document.getElementById('btn-flip-cam');
+
+      if (AppState.cameraActive) {
+        if (mediaStream) mediaStream.getTracks().forEach(t => t.stop());
+        videoEl.classList.add('hidden');
+        AppState.cameraActive = false;
+        AppState.faceDetected = false;
+        AppState.handLandmarks = null;
+        btnLabel.textContent = 'Enable Cam';
+        statusDot.className = 'inline-block w-2 h-2 rounded-full bg-amber-400';
+        statusText.textContent = 'Simulated Heritage Studio';
+        flipBtn.classList.add('hidden');
+        showToast('📷', 'Switched to Simulated Heritage Studio');
+        return;
+      }
+
+      try {
+        mediaStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: AppState.facingMode, width: { ideal: 1280 }, height: { ideal: 720 } },
+          audio: false
+        });
+        videoEl.srcObject = mediaStream;
+        await videoEl.play();
+        videoEl.classList.remove('hidden');
+        if (AppState.facingMode === 'environment') videoEl.classList.add('rear-camera');
+        else videoEl.classList.remove('rear-camera');
+
+        AppState.cameraActive = true;
+        btnLabel.textContent = 'Stop Cam';
+        statusDot.className = 'inline-block w-2 h-2 rounded-full bg-emerald-400 animate-pulse';
+        statusText.textContent = 'Live AR Camera Active';
+        flipBtn.classList.remove('hidden');
+        initMediaPipe();
+        showToast('🎥', 'Live AR Camera & Tracking Active');
+      } catch (err) {
+        showToast('⚠️', 'Camera unavailable — using Simulated Studio mode');
+      }
+    }
+
+    // Physical Art Sketch Scanner (Samples dominant colors from camera or studio frame)
+    function scanPhysicalArtTrigger() {
+      const guide = document.getElementById('scan-guide-overlay');
+      guide.classList.remove('hidden');
+      showToast('🔍', 'Scanning physical drawing / clay mask colors...');
+
+      setTimeout(() => {
+        let r1 = 200, g1 = 90, b1 = 50;
+        let r2 = 212, g2 = 175, b2 = 55;
+        let r3 = 38, g3 = 52, b3 = 115;
+
+        if (AppState.cameraActive && videoEl.readyState >= 2) {
+          samplerCtx.drawImage(videoEl, 0, 0, 128, 128);
+          const data = samplerCtx.getImageData(32, 32, 64, 64).data;
+          let sumR = 0, sumG = 0, sumB = 0, count = 0;
+          let maxSat = -1;
+
+          for (let i = 0; i < data.length; i += 16) {
+            const r = data[i], g = data[i + 1], b = data[i + 2];
+            sumR += r; sumG += g; sumB += b; count++;
+            const sat = Math.max(r, g, b) - Math.min(r, g, b);
+            if (sat > maxSat) {
+              maxSat = sat;
+              r2 = r; g2 = g; b2 = b;
+            }
+          }
+          r1 = Math.round(sumR / count);
+          g1 = Math.round(sumG / count);
+          b1 = Math.round(sumB / count);
+          r3 = Math.max(20, 255 - r1);
+          g3 = Math.max(20, 255 - g1);
+          b3 = Math.max(30, 255 - b1);
+        } else {
+          // Simulated vibrant student watercolor sketch palette
+          const palettes = [
+            ['#D94E34', '#F4B41A', '#1E3A5F'],
+            ['#1F7A6E', '#F29F05', '#6B21A8'],
+            ['#B91C1C', '#FDE047', '#0F172A']
+          ];
+          const pick = palettes[Math.floor(Math.random() * palettes.length)];
+          AppState.customPalette = { primary: pick[0], secondary: pick[1], accent: pick[2] };
+        }
+
+        if (AppState.cameraActive) {
+          AppState.customPalette = {
+            primary: `rgb(${r1},${g1},${b1})`,
+            secondary: `rgb(${r2},${g2},${b2})`,
+            accent: `rgb(${r3},${g3},${b3})`
+          };
+        }
+
+        // Update UI Swatches & 3D Models
+        document.getElementById('scanned-palette-card').classList.remove('hidden');
+        document.getElementById('swatch-primary').style.background = AppState.customPalette.primary;
+        document.getElementById('swatch-secondary').style.background = AppState.customPalette.secondary;
+        document.getElementById('swatch-accent').style.background = AppState.customPalette.accent;
+
+        applyRasaToMask();
+        graniteMat.color.set(AppState.customPalette.primary);
+        ragaSynth.playSFX('ghungroo');
+
+        guide.classList.add('hidden');
+        showToast('✨', '2D Artwork Palette Mapped onto 3D AR Model!');
+      }, 950);
+    }
+
+    // --------------------------------------------------------------------------
+    // 9. WEBXR 'IMMERSIVE-AR' SESSION LAUNCHER
+    // --------------------------------------------------------------------------
+    async function launchWebXR() {
+      if (!navigator.xr) {
+        showToast('ℹ️', 'WebXR not supported on this browser — using Live Camera AR');
+        return;
+      }
+      try {
+        const supported = await navigator.xr.isSessionSupported('immersive-ar');
+        if (!supported) {
+          showToast('ℹ️', 'ARCore/ARKit headset not detected — using Camera AR mode');
+          return;
+        }
+        const session = await navigator.xr.requestSession('immersive-ar', {
+          optionalFeatures: ['dom-overlay', 'hit-test'],
+          domOverlay: { root: document.body }
+        });
+        renderer.xr.setSession(session);
+        arWorldRoot.position.set(0, 0, -1.6);
+        arWorldRoot.scale.setScalar(0.45);
+        showToast('🥽', 'WebXR Immersive AR Session Started!');
+        session.addEventListener('end', () => {
+          arWorldRoot.position.set(0, 0, 0);
+          arWorldRoot.scale.setScalar(1);
+        });
+      } catch (e) {
+        showToast('⚠️', 'Could not start WebXR session: ' + e.message);
+      }
+    }
+
+    // --------------------------------------------------------------------------
+    // 10. UI EVENT BINDINGS & GRADE SWITCHER
+    // --------------------------------------------------------------------------
+    function showToast(icon, text) {
+      const banner = document.getElementById('toast-banner');
+      document.getElementById('toast-icon').textContent = icon;
+      document.getElementById('toast-text').textContent = text;
+      banner.classList.remove('opacity-0', '-translate-y-3');
+      clearTimeout(window._toastTimeout);
+      window._toastTimeout = setTimeout(() => {
+        banner.classList.add('opacity-0', '-translate-y-3');
+      }, 2800);
+    }
+
+    function switchGrade(gradeNum) {
+      AppState.grade = Number(gradeNum);
+      AppState.orbitRotX = 0;
+      AppState.orbitRotY = 0;
+
+      // Update Top Tabs
+      document.querySelectorAll('.grade-tab').forEach(btn => {
+        if (Number(btn.dataset.grade) === AppState.grade) {
+          btn.classList.add('hud-pill-active');
+          btn.classList.remove('text-sandstone');
+        } else {
+          btn.classList.remove('hud-pill-active');
+          btn.classList.add('text-sandstone');
+        }
+      });
+
+      // Switch Bottom Control Panels
+      document.querySelectorAll('.grade-panel').forEach(panel => panel.classList.add('hidden'));
+      document.getElementById(`controls-grade-${AppState.grade}`).classList.remove('hidden');
+
+      // Switch 3D Models
+      maskGroup.visible = AppState.grade === 6;
+      reliefGroup.visible = AppState.grade === 7;
+      stageGroup.visible = AppState.grade === 8;
+
+      const gradeNames = {
+        6: 'Grade VI: Emotions & Mask Projection',
+        7: 'Grade VII: Hastas & Sculpture Stories',
+        8: 'Grade VIII: Integrated Puppet Theatre'
+      };
+      showToast('🎓', gradeNames[AppState.grade]);
+    }
+
+    // Populate Navarasa Pills for Grade VI
+    const navarasaContainer = document.getElementById('navarasa-selector');
+    NAVARASAS.forEach((rasa, idx) => {
+      const btn = document.createElement('button');
+      btn.className = `rasa-pill shrink-0 px-3 py-1.5 rounded-xl text-xs font-semibold border transition flex items-center gap-1.5 ${
+        idx === 0 ? 'hud-pill-active' : 'bg-white/10 hover:bg-white/20 border-white/15 text-sandstone'
+      }`;
+      btn.innerHTML = `<span>${rasa.emoji}</span><span>${rasa.name}</span>`;
+      btn.addEventListener('click', () => {
+        AppState.currentRasa = rasa;
+        AppState.browOverride = rasa.browTilt;
+
+        // Sync eyebrow slider
+        const browSlider = document.getElementById('slider-brow');
+        browSlider.value = Math.round(rasa.browTilt * 100);
+        document.getElementById('val-brow').textContent = `${browSlider.value > 0 ? '+' : ''}${browSlider.value}%`;
+
+        document.getElementById('g6-rasa-title').textContent = `${rasa.name} (${rasa.english})`;
+        document.getElementById('audio-raga-name').textContent = `${rasa.name} Raga • ${rasa.tempo} BPM`;
+
+        document.querySelectorAll('.rasa-pill').forEach(p => {
+          p.classList.remove('hud-pill-active');
+          p.classList.add('bg-white/10', 'text-sandstone');
+        });
+        btn.classList.add('hud-pill-active');
+        btn.classList.remove('bg-white/10', 'text-sandstone');
+
+        applyRasaToMask();
+      });
+      navarasaContainer.appendChild(btn);
+    });
+
+    // Grade Tabs
+    document.querySelectorAll('.grade-tab').forEach(btn => {
+      btn.addEventListener('click', () => switchGrade(btn.dataset.grade));
+    });
+
+    // Grade VI Controls
+    document.getElementById('slider-brow').addEventListener('input', (e) => {
+      const val = Number(e.target.value);
+      AppState.browOverride = val / 100;
+      document.getElementById('val-brow').textContent = `${val > 0 ? '+' : ''}${val}%`;
+      applyRasaToMask();
+    });
+
+    document.getElementById('slider-extrude').addEventListener('input', (e) => {
+      const val = Number(e.target.value) / 100;
+      AppState.extrudeScale = val;
+      document.getElementById('val-extrude').textContent = `${val.toFixed(1)}x`;
+      applyRasaToMask();
+    });
+
+    document.getElementById('btn-toggle-symmetry').addEventListener('click', (e) => {
+      AppState.showSymmetry = !AppState.showSymmetry;
+      e.target.textContent = AppState.showSymmetry ? 'ON' : 'OFF';
+      e.target.className = AppState.showSymmetry
+        ? 'px-3 py-1.5 rounded-xl bg-terracotta text-white text-xs font-semibold border border-gold/50 transition'
+        : 'px-3 py-1.5 rounded-xl bg-white/15 text-sandstone text-xs font-semibold border border-white/20 transition';
+    });
+
+    document.querySelectorAll('.sfx-btn').forEach(btn => {
+      btn.addEventListener('click', () => ragaSynth.playSFX(btn.dataset.sfx));
+    });
+
+    // Grade VII Controls
+    document.getElementById('slider-sun-az').addEventListener('input', (e) => {
+      AppState.sunAzimuth = Number(e.target.value);
+      document.getElementById('val-sun-az').textContent = `${AppState.sunAzimuth}°`;
+      updateSunPosition();
+    });
+
+    document.getElementById('slider-sun-el').addEventListener('input', (e) => {
+      AppState.sunElevation = Number(e.target.value);
+      document.getElementById('val-sun-el').textContent = `${AppState.sunElevation}°`;
+      updateSunPosition();
+    });
+
+    document.getElementById('btn-toggle-proportions').addEventListener('click', (e) => {
+      AppState.showProportions = !AppState.showProportions;
+      e.target.textContent = AppState.showProportions ? 'ON' : 'OFF';
+      e.target.className = AppState.showProportions
+        ? 'px-3 py-1.5 rounded-xl bg-terracotta text-white text-xs font-semibold border border-gold/50 transition'
+        : 'px-3 py-1.5 rounded-xl bg-white/15 text-white text-xs font-semibold border border-gold/40 transition';
+    });
+
+    document.querySelectorAll('.hasta-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        AppState.targetHasta = btn.dataset.hasta;
+        document.getElementById('g7-hasta-status').textContent = `Target: ${AppState.targetHasta.toUpperCase()} Hasta`;
+        document.querySelectorAll('.hasta-btn').forEach(b => {
+          b.classList.remove('hud-pill-active');
+          b.classList.add('bg-white/10');
+        });
+        btn.classList.add('hud-pill-active');
+        btn.classList.remove('bg-white/10');
+      });
+    });
+
+    // Grade VIII Controls
+    document.querySelectorAll('.craft-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        updateCraftMaterial(btn.dataset.craft);
+        document.querySelectorAll('.craft-btn').forEach(b => {
+          b.classList.remove('hud-pill-active');
+          b.classList.add('bg-white/10');
+        });
+        btn.classList.add('hud-pill-active');
+        btn.classList.remove('bg-white/10');
+        showToast('🏺', `Applied ${btn.textContent.trim()} Craft Shader`);
+      });
+    });
+
+    document.getElementById('slider-puppet-dance').addEventListener('input', (e) => {
+      AppState.puppetDanceSpeed = Number(e.target.value) / 100;
+      document.getElementById('val-puppet-speed').textContent = AppState.puppetDanceSpeed === 0 ? 'Paused' : 'Active';
+    });
+
+    document.getElementById('slider-stage-light').addEventListener('input', (e) => {
+      const val = Number(e.target.value) / 100;
+      AppState.stageLightWarmth = val;
+      stageSpot.color.setHSL(0.1 + (1 - val) * 0.45, 0.85, 0.65);
+      document.getElementById('val-stage-light').textContent = val > 0.5 ? 'Warm Gold' : 'Cool Moonlight';
+    });
+
+    document.getElementById('btn-mix-tabla').addEventListener('click', (e) => {
+      AppState.mixTabla = !AppState.mixTabla;
+      e.target.style.opacity = AppState.mixTabla ? '1' : '0.45';
+    });
+
+    document.getElementById('btn-mix-bansuri').addEventListener('click', (e) => {
+      AppState.mixBansuri = !AppState.mixBansuri;
+      e.target.style.opacity = AppState.mixBansuri ? '1' : '0.45';
+    });
+
+    document.getElementById('btn-stage-cue').addEventListener('click', () => {
+      ragaSynth.playSFX('shankh');
+      showToast('🎬', 'Stage Scene Cue Triggered!');
+    });
+
+    // Camera, Flip, Scan, Audio, WebXR Buttons
+    document.getElementById('btn-toggle-cam').addEventListener('click', toggleCamera);
+
+    document.getElementById('btn-flip-cam').addEventListener('click', async () => {
+      AppState.facingMode = AppState.facingMode === 'user' ? 'environment' : 'user';
+      if (AppState.cameraActive) {
+        await toggleCamera(); // stop
+        await toggleCamera(); // restart with flipped facingMode
+      }
+    });
+
+    document.getElementById('btn-scan-trigger').addEventListener('click', scanPhysicalArtTrigger);
+
+    document.getElementById('btn-reset-palette').addEventListener('click', () => {
+      AppState.customPalette = null;
+      document.getElementById('scanned-palette-card').classList.add('hidden');
+      graniteMat.color.set(0xa89b8c);
+      applyRasaToMask();
+      showToast('🎨', 'Restored Authentic Navarasa Palette');
+    });
+
+    document.getElementById('btn-audio-toggle').addEventListener('click', () => {
+      AppState.audioPlaying = !AppState.audioPlaying;
+      const icon = document.getElementById('audio-icon');
+      const label = document.getElementById('audio-status-label');
+      if (AppState.audioPlaying) {
+        ragaSynth.start();
+        icon.textContent = '🔊';
+        label.textContent = 'Raga Synth: On';
+        showToast('🎶', `Playing ${AppState.currentRasa.name} Raga Soundscape`);
+      } else {
+        ragaSynth.stop();
+        icon.textContent = '🔇';
+        label.textContent = 'Raga Synth: Off';
+      }
+    });
+
+    document.getElementById('btn-webxr').addEventListener('click', launchWebXR);
+
+    // Rubric Drawer Controls
+    const rubricDrawer = document.getElementById('rubric-drawer');
+    document.getElementById('btn-open-rubric').addEventListener('click', () => rubricDrawer.classList.remove('hidden'));
+    document.getElementById('btn-close-rubric').addEventListener('click', () => rubricDrawer.classList.add('hidden'));
+    document.getElementById('rubric-backdrop').addEventListener('click', () => rubricDrawer.classList.add('hidden'));
+
+    document.querySelectorAll('.rubric-slider').forEach(slider => {
+      slider.addEventListener('input', () => {
+        let total = 0;
+        document.querySelectorAll('.rubric-slider').forEach(s => {
+          const val = Number(s.value);
+          total += val;
+          document.getElementById(`score-label-${s.dataset.crit}`).textContent = `${val} / 4`;
+        });
+        document.getElementById('rubric-total-score').textContent = `${total} / 16`;
+      });
+    });
+
+    document.getElementById('btn-copy-rubric').addEventListener('click', () => {
+      const scores = Array.from(document.querySelectorAll('.rubric-slider')).map(s => s.value);
+      const total = scores.reduce((a, b) => Number(a) + Number(b), 0);
+      const summary = `Navarasa & Sculptures Alive (Grade ${AppState.grade} Evaluation)\n- Visual & Material Handiwork: ${scores[0]}/4\n- Expressive Accuracy (Bhava/Rasa): ${scores[1]}/4\n- AR Tool Usability: ${scores[2]}/4\n- Peer Collaboration: ${scores[3]}/4\nTotal Score: ${total}/16`;
+
+      const tempInput = document.createElement('textarea');
+      tempInput.value = summary;
+      document.body.appendChild(tempInput);
+      tempInput.select();
+      document.execCommand('copy');
+      document.body.removeChild(tempInput);
+      showToast('📋', 'Rubric Evaluation Copied to Clipboard!');
+    });
+
+    // Touch & Mouse 3D Orbit Rotation on Canvas
+    canvas3D.addEventListener('pointerdown', (e) => {
+      AppState.isDragging = true;
+      AppState.prevPointer = { x: e.clientX, y: e.clientY };
+    });
+
+    window.addEventListener('pointermove', (e) => {
+      if (!AppState.isDragging) return;
+      const dx = e.clientX - AppState.prevPointer.x;
+      const dy = e.clientY - AppState.prevPointer.y;
+      AppState.orbitRotY += dx * 0.008;
+      AppState.orbitRotX = THREE.MathUtils.clamp(AppState.orbitRotX + dy * 0.008, -0.8, 0.8);
+      AppState.prevPointer = { x: e.clientX, y: e.clientY };
+    });
+
+    window.addEventListener('pointerup', () => {
+      AppState.isDragging = false;
+    });
+
+    // --------------------------------------------------------------------------
+    // 11. MAIN ANIMATION & VISION TRACKING LOOP
+    // --------------------------------------------------------------------------
+    const clock = new THREE.Clock();
+
+    async function processVisionFrame() {
+      if (!AppState.cameraActive || visionBusy || videoEl.readyState < 2) return;
+      visionBusy = true;
+      try {
+        if (AppState.grade === 6 && faceMesh) {
+          await faceMesh.send({ image: videoEl });
+        } else if (AppState.grade === 7 && handsTracker) {
+          await handsTracker.send({ image: videoEl });
+        }
+      } catch (e) {
+        // Ignore transient frame errors
+      }
+      visionBusy = false;
+    }
+
+    function animate() {
+      const t = clock.getElapsedTime();
+
+      // Send video frames to MediaPipe asynchronously
+      processVisionFrame();
+
+      // Grade VI: Smooth Face Tracking or Gentle Idle Hover
+      if (AppState.grade === 6) {
+        if (AppState.faceDetected) {
+          maskGroup.position.lerp(
+            new THREE.Vector3(AppState.faceTransform.x, AppState.faceTransform.y, 0),
+            0.25
+          );
+          maskGroup.rotation.y = THREE.MathUtils.lerp(maskGroup.rotation.y, AppState.faceTransform.ry + AppState.orbitRotY, 0.25);
+          maskGroup.rotation.x = THREE.MathUtils.lerp(maskGroup.rotation.x, AppState.faceTransform.rx + AppState.orbitRotX, 0.25);
+          const s = THREE.MathUtils.lerp(maskGroup.scale.x, AppState.faceTransform.scale, 0.2);
+          maskGroup.scale.set(s, s, s * AppState.extrudeScale);
+        } else {
+          maskGroup.position.lerp(new THREE.Vector3(0, Math.sin(t * 1.8) * 0.05, 0), 0.1);
+          maskGroup.rotation.y = AppState.orbitRotY + Math.sin(t * 0.9) * 0.12;
+          maskGroup.rotation.x = AppState.orbitRotX;
+        }
+      }
+
+      // Grade VII: Interactive 3D Sculpture Inspection
+      if (AppState.grade === 7) {
+        reliefGroup.rotation.y = AppState.orbitRotY + Math.sin(t * 0.6) * 0.08;
+        reliefGroup.rotation.x = AppState.orbitRotX;
+      }
+
+      // Grade VIII: Articulated Puppet Theatre Animation
+      if (AppState.grade === 8) {
+        stageGroup.rotation.y = AppState.orbitRotY;
+        stageGroup.rotation.x = AppState.orbitRotX;
+        const speed = AppState.puppetDanceSpeed * 4.5;
+        if (speed > 0.05) {
+          puppetLeft.position.y = -0.25 + Math.abs(Math.sin(t * speed)) * 0.12;
+          puppetLeft.rotation.z = Math.sin(t * speed * 0.8) * 0.12;
+          puppetLeft.userData.leftArm.rotation.z = 0.6 + Math.sin(t * speed * 1.4) * 0.45;
+          puppetLeft.userData.rightArm.rotation.z = -0.6 - Math.cos(t * speed * 1.4) * 0.45;
+
+          puppetRight.position.y = -0.25 + Math.abs(Math.cos(t * speed)) * 0.12;
+          puppetRight.rotation.z = -Math.sin(t * speed * 0.8) * 0.12;
+          puppetRight.userData.leftArm.rotation.z = 0.6 + Math.cos(t * speed * 1.4) * 0.45;
+          puppetRight.userData.rightArm.rotation.z = -0.6 - Math.sin(t * speed * 1.4) * 0.45;
+        }
+      }
+
+      draw2DOverlays();
+      renderer.render(scene, camera);
+    }
+
+    // Initialize defaults and start WebXR-compatible render loop
+    window.addEventListener('load', () => {
+      applyRasaToMask();
+      updateSunPosition();
+      renderer.setAnimationLoop(animate);
+    });
+  </script>
+</body>
+</html>
